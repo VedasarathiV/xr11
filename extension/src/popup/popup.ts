@@ -1,8 +1,9 @@
 import { api, sendInternal } from '../shared/api';
 import { icons, xr11Mark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
-import type { ActionResult, ConnectionInfo, MediaProtectionResult, PopupState } from '../shared/messages';
+import type { ActionResult, ConnectionInfo, MediaProtectionResult, PopupState, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
+import { siteMatches } from '../shared/rules';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -12,6 +13,9 @@ let protectionScan = 0;
 let protectionPending = false;
 let checkedStreams = new Set<string>();
 let protectedStreams = new Set<string>();
+let pageVideo: VideoOptionsResult | null = null;
+let pageVideoLoading = false;
+let pageVideoError = '';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -76,6 +80,34 @@ function mediaAction(m: MediaItem): string {
   return `<button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>`;
 }
 
+function isVideoPage(): boolean {
+  if (!state?.tabUrl) return false;
+  return (state.state.settings.videoSites ?? []).some((s) => siteMatches(state!.tabUrl!, s));
+}
+
+function videoSection(): string {
+  if (!isVideoPage() || !state || state.connection.state !== 'connected') return '';
+  const body = pageVideoLoading
+    ? `<div class="empty"><b>Reading formats…</b></div>`
+    : pageVideoError
+      ? `<div class="empty"><b>${esc(pageVideoError)}</b></div>`
+      : pageVideo && pageVideo.options.length
+        ? pageVideo.options
+            .map(
+              (o) => `<div class="media" data-vid="${esc(o.id)}">
+                <span class="kind">${o.group === 'audio' ? icons.audio(16) : icons.film(16)}</span>
+                <span class="tx"><span class="name">${esc(o.label)}</span><span class="meta">${esc(o.detail ?? (o.group === 'audio' ? 'Audio only' : 'Video'))}</span></span>
+                <button class="btn" data-act="pageVideo" data-id="${esc(o.id)}">${icons.download(14)}Download</button>
+              </div>`,
+            )
+            .join('')
+        : `<div class="empty"><b>${esc(pageVideo?.notice ?? 'No downloadable formats found.')}</b></div>`;
+  return `<section class="section glass">
+      <h2>This video <span class="count" id="video-count">${pageVideo?.options.length ?? ''}</span></h2>
+      <div class="list" id="page-video">${body}</div>
+    </section>`;
+}
+
 function render(): void {
   if (!state) return;
   const { connection, media, state: st } = state;
@@ -95,6 +127,7 @@ function render(): void {
         st.settings.captureEnabled ? '' : 'disabled'
       } aria-label="Capture downloads"><span></span></label>
     </section>
+    ${videoSection()}
     <section class="section glass">
       <h2>Media on this page <span class="count" id="media-count">${media.length}</span></h2>
       <div class="list" id="media">${
@@ -123,10 +156,32 @@ function render(): void {
     </footer>`;
 }
 
+async function loadPageVideo(): Promise<void> {
+  if (!isVideoPage() || !state || state.connection.state !== 'connected') return;
+  pageVideoLoading = true;
+  pageVideoError = '';
+  pageVideo = null;
+  render();
+  try {
+    const res = await sendInternal<VideoOptionsResult>({ kind: 'pageVideo', tabId });
+    if (!res || (res as unknown as { ok: boolean }).ok === false) {
+      pageVideoError = (res as unknown as { error?: string })?.error ?? 'Could not read this video.';
+    } else {
+      pageVideo = res;
+    }
+  } catch {
+    pageVideoError = 'Could not read this video.';
+  } finally {
+    pageVideoLoading = false;
+    render();
+  }
+}
+
 async function load(): Promise<void> {
   const s = await sendInternal<PopupState>({ kind: 'popupState', tabId });
   if (s) {
     state = s;
+    void loadPageVideo();
     const scanId = ++protectionScan;
     checkedStreams = new Set();
     protectedStreams = new Set();
@@ -168,6 +223,14 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
         if (r?.ok) toast('Sent to xr11');
         break;
+      case 'pageVideo': {
+        const opt: VideoOption | undefined = pageVideo?.options.find((o) => o.id === el.dataset.id);
+        if (opt && pageVideo?.pageUrl) {
+          r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageVideo.pageUrl, title: pageVideo.title ?? '', option: opt });
+          if (r?.ok) toast('Sent to xr11');
+        }
+        break;
+      }
       case 'collect':
         r = await sendInternal<ActionResult>({ kind: 'collect', tabId, mode: el.dataset.mode as BatchKind });
         if (r?.ok) toast(r.count ? `Sent ${r.count} item${r.count === 1 ? '' : 's'} to xr11` : 'Nothing found on this page');

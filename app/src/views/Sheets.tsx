@@ -29,7 +29,7 @@ export function Sheets() {
         {sheet?.kind === "insights" && <InsightsSheet />}
       </Modal>
       <Modal open={sheet?.kind === "hfModels"} onClose={close} variant="sheet" width={1040} height={740} title={t("AI models")} icon={<Icon name="model" size={18} className="text-accent" />} className="sheet--models">
-        {sheet?.kind === "hfModels" && <HfModelsSheet />}
+        {sheet?.kind === "hfModels" && <HfModelsSheet key={sheet.repo ?? "browse"} initial={sheet.repo} />}
       </Modal>
       <Modal open={sheet?.kind === "whatsnew"} onClose={close} variant="sheet" width={760} height={720} title={t("What's new")} icon={<Icon name="star" size={18} className="text-accent" />}>
         {sheet?.kind === "whatsnew" && <WhatsNewSheet />}

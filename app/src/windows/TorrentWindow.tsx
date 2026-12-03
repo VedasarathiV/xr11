@@ -6,7 +6,7 @@ import { Icon } from "../design/icons";
 import { api, type TorrentMeta, type TorrentSource } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
-import { folderFor } from "../lib/paths";
+import { folderFor, folderForAsync } from "../lib/paths";
 import { categoryForFiles, categoryIcon, displayName, fileVisual } from "../lib/present";
 import { useApp } from "../lib/store";
 import { buildTree, nodeState, type TreeNode } from "../lib/tree";
@@ -40,7 +40,7 @@ export default function TorrentWindow({ source }: { source: string }) {
         setOpen(new Set(buildTree(m.files).children.filter((c) => c.children.length).slice(0, 3).map((c) => c.path)));
         const cat = categoryForFiles(m.files, useApp.getState().categories);
         setCategory(cat);
-        if (!dirTouched.current) setDir((d) => folderFor(cat, d));
+        if (!dirTouched.current) void folderForAsync(cat, dir).then(setDir);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
@@ -196,7 +196,7 @@ export default function TorrentWindow({ source }: { source: string }) {
               value={category}
               onChange={(v) => {
                 setCategory(v);
-                if (!dirTouched.current) setDir(folderFor(v, dir));
+                if (!dirTouched.current) void folderForAsync(v, dir).then(setDir);
               }}
               options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))}
             />

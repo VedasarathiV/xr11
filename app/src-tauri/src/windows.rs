@@ -37,7 +37,8 @@ fn spec(kind: &str) -> Spec {
         "capture" => s(600.0, 440.0, true, false, "Download File"),
         "batch" => s(820.0, 600.0, true, true, "Download Links"),
         "video" => s(680.0, 640.0, true, true, "Download Video"),
-        "complete" => s(500.0, 300.0, true, false, "Download Complete"),
+        // A finished download must never pin itself above a game or a fullscreen app.
+        "complete" => s(500.0, 300.0, false, false, "Download Complete"),
         "details" => Spec {
             min_size: Some((640.0, 480.0)),
             ..s(760.0, 600.0, false, true, "Download Details")
@@ -51,6 +52,10 @@ fn spec(kind: &str) -> Spec {
         "torrent" => s(680.0, 600.0, true, true, "Add Torrent"),
         "addurl" => s(600.0, 300.0, true, false, "Add URL"),
         "mini" => s(360.0, 220.0, true, false, "xr11 Mini"),
+        "tools" => Spec {
+            min_size: Some((640.0, 480.0)),
+            ..s(760.0, 600.0, false, true, "Tools")
+        },
         "dropzone" => s(112.0, 112.0, true, false, "xr11 Drop Zone"),
         _ => s(720.0, 560.0, false, true, "xr11"),
     }
@@ -61,7 +66,7 @@ fn spec(kind: &str) -> Spec {
 /// it). Elsewhere they open centered as before (shown at once, they would jump).
 pub const REMEMBER_POSITION: &[&str] = if cfg!(windows) {
     &[
-        "capture", "batch", "video", "complete", "progress", "torrent", "addurl",
+        "capture", "batch", "video", "complete", "progress", "torrent", "addurl", "tools",
     ]
 } else {
     &[]
@@ -101,6 +106,48 @@ impl Drop for Opening {
     }
 }
 
+/// Labels opened in the background (no xr11 window focused at the time, e.g. a browser
+/// download while xr11 sits in the tray): they show without taking the keyboard focus or
+/// activating the app, so they never steal focus from the browser or a game.
+static BACKGROUND_OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn remember_background(label: &str, bg: bool) {
+    let mut v = BACKGROUND_OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|l| l != label);
+    if bg {
+        v.push(label.to_string());
+    }
+    // Labels carry entity ids; never let a long session grow this without bound.
+    const MAX: usize = 128;
+    if v.len() > MAX {
+        let drop = v.len() - MAX;
+        v.drain(..drop);
+    }
+}
+
+/// May `label` take the keyboard focus when it shows (asked by the page itself)?
+pub fn window_may_focus(label: &str) -> bool {
+    BACKGROUND_OPEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .all(|l| l != label)
+}
+
+/// Drop a closed window's entry.
+pub fn forget_window(label: &str) {
+    BACKGROUND_OPEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|l| l != label);
+}
+
+fn app_has_focus(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .values()
+        .any(|w| w.is_focused().unwrap_or(false))
+}
+
 /// Open (or focus) a window for `kind` with an optional entity id.
 pub fn open(app: &AppHandle, kind: &str, id: Option<&str>) -> tauri::Result<()> {
     let label = match id {
@@ -125,10 +172,17 @@ fn claim(app: &AppHandle, kind: &str, label: &str) -> Option<Opening> {
     let mut opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = app.get_webview_window(label) {
         drop(opening);
-        bring_app_forward(app, kind);
+        // Background re-opens show without stealing focus or activating the app.
+        let bg = !app_has_focus(app);
+        remember_background(label, bg);
+        if !bg {
+            bring_app_forward(app, kind);
+        }
         let _ = w.unminimize();
         let _ = w.show();
-        let _ = w.set_focus();
+        if !bg {
+            let _ = w.set_focus();
+        }
         return None;
     }
     if opening.iter().any(|l| l == label) {
@@ -143,6 +197,10 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     let (min_w, min_h) = sp
         .min_size
         .unwrap_or((sp.width.min(420.0), sp.height.min(240.0)));
+    // Opened while nobody looks at xr11 (a browser download, a finished queue): visible, but
+    // never stealing the keyboard focus or activating the app.
+    let bg = !app_has_focus(app);
+    remember_background(label, bg);
     let init = format!("if (!location.hash) history.replaceState(null, '', '#{route}');");
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(&init)
@@ -158,10 +216,14 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
         // right away (see `SHOW_ON_CREATE`). Corner windows are positioned first and shown below.
         .visible(SHOW_ON_CREATE && !matches!(kind, "mini" | "dropzone"))
-        .focused(!matches!(kind, "mini" | "dropzone"));
+        .focused(!bg && !matches!(kind, "mini" | "dropzone"));
     // HTML5 drag & drop (links from the browser) instead of Tauri's file-only handler, except in
     // the Tools window: files dropped there need their paths, which only Tauri's handler gives.
-    let builder = builder.disable_drag_drop_handler();
+    let builder = if kind == "tools" {
+        builder
+    } else {
+        builder.disable_drag_drop_handler()
+    };
     let builder = if matches!(kind, "mini" | "dropzone") {
         builder
     } else {
@@ -184,7 +246,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
             let _ = window.show();
         }
     }
-    bring_app_forward(app, kind);
+    if !bg {
+        bring_app_forward(app, kind);
+    }
     // The page calls `show()` itself once it has rendered (no white flash). A webview that
     // never paints while hidden (WKWebView can pause animation frames for invisible windows)
     // must not leave the dialog invisible, so show it anyway after a moment.
@@ -195,7 +259,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         if !fallback.is_visible().unwrap_or(true) {
             tracing::warn!("window {what} did not show itself; showing it");
             let _ = fallback.show();
-            let _ = fallback.set_focus();
+            if !bg {
+                let _ = fallback.set_focus();
+            }
         }
     });
     tracing::info!("opened window {label}");
@@ -281,6 +347,8 @@ static TRAY_TRIP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 pub fn show_main(app: &AppHandle) {
     MAIN_WANTED.store(true, Ordering::SeqCst);
+    // Explicit user intent (tray, dock, second instance): the main window may take focus.
+    remember_background("main", false);
     update_dock(app, true);
     #[cfg(not(target_os = "macos"))]
     TRAY_TRIP.fetch_add(1, Ordering::SeqCst);

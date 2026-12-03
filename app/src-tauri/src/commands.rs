@@ -56,6 +56,10 @@ pub struct AddUrlArgs {
     referer: Option<String>,
     username: Option<String>,
     password: Option<String>,
+    /// Bearer token (Kaggle, ModelScope, private GitHub files): sent as `Authorization`.
+    token: Option<String>,
+    /// `Cookie` header value pasted from the browser (private downloads).
+    cookies: Option<String>,
     file_name: Option<String>,
     category: Option<String>,
     save_dir: Option<PathBuf>,
@@ -71,11 +75,20 @@ pub async fn add_url(core: State<'_, Core>, args: AddUrlArgs) -> CmdResult<Captu
     if !(url.contains("://") || url.starts_with("magnet:")) {
         return Err("The address must start with http://, https://, ftp:// or magnet:".into());
     }
+    let mut headers = Vec::new();
+    if let Some(token) = args.token.filter(|t| !t.trim().is_empty()) {
+        headers.push((
+            "Authorization".to_string(),
+            format!("Bearer {}", token.trim()),
+        ));
+    }
     let n = NewItem {
         url,
         referer: args.referer,
         username: args.username.filter(|u| !u.is_empty()),
         password: args.password,
+        cookies: args.cookies.filter(|c| !c.trim().is_empty()),
+        headers,
         file_name: args.file_name.filter(|f| !f.is_empty()),
         category: args.category,
         save_dir: args.save_dir,
@@ -119,21 +132,39 @@ pub async fn batch_from_pattern(core: State<'_, Core>, pattern: String) -> CmdRe
     core.batch_from_pattern(&pattern).map_err(err)
 }
 
-/// Batch from pasted text / a text file: every URL found becomes an entry.
-#[tauri::command]
-pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<BatchInfo> {
-    let entries: Vec<prism_core::events::BatchEntry> = text
-        .split_whitespace()
+fn batch_entries(text: &str) -> Vec<prism_core::events::BatchEntry> {
+    text.split_whitespace()
         .filter(|t| t.contains("://") || t.starts_with("magnet:"))
         .map(|u| prism_core::events::BatchEntry {
             url: u.to_string(),
             ..Default::default()
         })
-        .collect();
+        .collect()
+}
+
+/// Batch from pasted text / a text file: every URL found becomes an entry.
+#[tauri::command]
+pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<BatchInfo> {
+    let entries = batch_entries(&text);
     if entries.is_empty() {
         return Err("No addresses found".into());
     }
     Ok(core.open_batch("Links from text".into(), None, entries))
+}
+
+/// Batch from a text file's path (the dialog's file picker): same as pasted text.
+#[tauri::command]
+pub async fn batch_from_file(core: State<'_, Core>, path: String) -> CmdResult<BatchInfo> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
+    let entries = batch_entries(&text);
+    if entries.is_empty() {
+        return Err("No addresses found".into());
+    }
+    let name = std::path::Path::new(&path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Links from file".into());
+    Ok(core.open_batch(format!("Links from {name}"), None, entries))
 }
 
 #[tauri::command]
@@ -433,19 +464,23 @@ pub async fn reveal_item(core: State<'_, Core>, app: AppHandle, id: String) -> C
     let item = core.item(&id).ok_or("unknown item")?;
     let path = item.path();
     if path.exists() {
-        app.opener().reveal_item_in_dir(&path).map_err(err)
-    } else {
-        std::fs::create_dir_all(&item.save_dir).ok();
-        app.opener()
-            .open_path(item.save_dir.to_string_lossy(), None::<&str>)
-            .map_err(err)
+        return app.opener().reveal_item_in_dir(&path).map_err(err);
     }
+    // Never resurrect a deleted folder with create_dir_all: open the folder only if it
+    // is still there, else say so.
+    if item.save_dir.is_dir() {
+        return app
+            .opener()
+            .open_path(item.save_dir.to_string_lossy(), None::<&str>)
+            .map_err(err);
+    }
+    Err("The folder isn’t there any more".into())
 }
 
 #[tauri::command]
 pub async fn open_path(app: AppHandle, path: PathBuf) -> CmdResult<()> {
     if !path.exists() {
-        std::fs::create_dir_all(&path).map_err(err)?;
+        return Err("The folder isn’t there any more".into());
     }
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
@@ -761,6 +796,78 @@ pub async fn remove_deleted_files(core: State<'_, Core>) -> CmdResult<usize> {
 pub async fn show_main(app: AppHandle) -> CmdResult<()> {
     windows::show_main(&app);
     Ok(())
+}
+
+/// May this window take the keyboard focus when it shows? Background opens (a browser
+/// download while xr11 sits in the tray) show without stealing focus.
+#[tauri::command]
+pub async fn window_may_focus(window: tauri::WebviewWindow) -> CmdResult<bool> {
+    Ok(windows::window_may_focus(window.label()))
+}
+
+/// Tools: read files (kind, size, problems) for convert / make-smaller / ZIP.
+#[tauri::command]
+pub async fn media_inspect(
+    core: State<'_, Core>,
+    paths: Vec<String>,
+) -> CmdResult<Vec<prism_core::media::MediaInfo>> {
+    Ok(core
+        .media_inspect(paths.into_iter().map(PathBuf::from).collect())
+        .await)
+}
+
+/// Tools: what "Make smaller" would do with each file (no work done).
+#[tauri::command]
+pub async fn media_plan(
+    core: State<'_, Core>,
+    files: Vec<prism_core::media::MediaInfo>,
+    target_bytes: u64,
+) -> CmdResult<Vec<prism_core::media::ShrinkPlan>> {
+    Ok(core.media_plan(&files, target_bytes))
+}
+
+/// Tools: start convert / make-smaller / ZIP jobs; they run in the background.
+#[tauri::command]
+pub async fn media_start(
+    core: State<'_, Core>,
+    req: prism_core::media::MediaRequest,
+) -> CmdResult<Vec<prism_core::media::MediaJob>> {
+    core.media_start(req).map_err(err)
+}
+
+/// Tools: current jobs (the window also hears every change as `mediaJob` events).
+#[tauri::command]
+pub async fn media_jobs(core: State<'_, Core>) -> CmdResult<Vec<prism_core::media::MediaJob>> {
+    Ok(core.media_jobs())
+}
+
+/// Tools: stop a job (a queued one doesn't start).
+#[tauri::command]
+pub async fn media_cancel(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.media_cancel(&id);
+    Ok(())
+}
+
+/// Tools: remove finished jobs from the list.
+#[tauri::command]
+pub async fn media_clear(core: State<'_, Core>) -> CmdResult<Vec<prism_core::media::MediaJob>> {
+    Ok(core.media_clear())
+}
+
+/// Where a category's files go (single source of truth for the UI's folder suggestions).
+#[tauri::command]
+pub async fn resolve_save_dir(core: State<'_, Core>, category_id: String) -> CmdResult<String> {
+    Ok(core
+        .category_folder(&category_id)
+        .to_string_lossy()
+        .into_owned())
+}
+
+/// Can a schedule wake the computer (Windows wake timers; macOS `pmset` and Linux `rtcwake`
+/// need administrator rights, so the toggle is off there).
+#[tauri::command]
+pub async fn wake_supported() -> CmdResult<bool> {
+    Ok(cfg!(windows))
 }
 
 #[tauri::command]

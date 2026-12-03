@@ -362,6 +362,8 @@ export interface CaptureInfo {
   probeError?: string | null;
   exists: boolean;
   needsAuth: boolean;
+  /** The probe came back as a web page: close, the video picker with this id has the link. */
+  redirectedToVideo?: string | null;
 }
 
 /** A file in the ZIP a Download File window is about to download ("What’s inside"). */
@@ -447,4 +449,6 @@ export type CoreEvent =
   | { type: "toolsProgress"; payload: { tool: string; downloaded: number; total?: number | null } }
   | { type: "mediaJob"; payload: import("./media").MediaJob }
   | { type: "showMain" }
+  | { type: "openModels"; payload: { repo: string } }
+  | { type: "aggregate"; payload: { active: number; speed: number } }
   | { type: "exitRequested" };

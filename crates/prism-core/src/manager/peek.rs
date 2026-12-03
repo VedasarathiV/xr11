@@ -353,12 +353,16 @@ impl Core {
             return Err(disk(e));
         }
         let av = self.settings().antivirus;
-        if let crate::antivirus::ScanResult::Infected { detail } =
-            crate::antivirus::scan(&av, &target).await
-        {
-            tracing::warn!("antivirus: threat in a file from an archive: {detail}");
-            let _ = tokio::fs::remove_file(&target).await;
-            return Err(PeekProblem::Threat);
+        match crate::antivirus::scan(&av, &target).await {
+            crate::antivirus::ScanResult::Infected { detail } => {
+                tracing::warn!("antivirus: threat in a file from an archive: {detail}");
+                let _ = tokio::fs::remove_file(&target).await;
+                return Err(PeekProblem::Threat);
+            }
+            crate::antivirus::ScanResult::Error { detail } => {
+                self.notify_av_error(&detail);
+            }
+            _ => {}
         }
         Ok(target)
     }

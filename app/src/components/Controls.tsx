@@ -26,12 +26,14 @@ export function Checkbox({
   label,
   children,
   indeterminate,
+  disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label?: string;
   children?: ReactNode;
   indeterminate?: boolean;
+  disabled?: boolean;
 }) {
   const box = (
     <button
@@ -40,6 +42,7 @@ export function Checkbox({
       className="checkbox"
       aria-checked={indeterminate ? "mixed" : checked}
       aria-label={children ? undefined : label}
+      disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
         onChange(!checked);
@@ -50,7 +53,7 @@ export function Checkbox({
   );
   if (!children) return box;
   return (
-    <label className="check" onClick={() => onChange(!checked)}>
+    <label className={disabled ? "check check--disabled" : "check"} onClick={disabled ? undefined : () => onChange(!checked)}>
       {box}
       <span>{children}</span>
     </label>
@@ -334,10 +337,13 @@ export function Row({ title, hint, children, align }: { title: ReactNode; hint?:
 }
 
 /** Field with label above (dialogs). */
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
+export function Field({ label, children, hint, action }: { label: string; children: ReactNode; hint?: ReactNode; action?: ReactNode }) {
   return (
     <div className="field">
-      <span className="field__label">{label}</span>
+      <span className={action ? "field__label field__label--split" : "field__label"}>
+        {label}
+        {action}
+      </span>
       {children}
       {hint && <span className="field__hint">{hint}</span>}
     </div>

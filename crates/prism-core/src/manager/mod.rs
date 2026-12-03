@@ -107,6 +107,10 @@ pub(crate) struct State {
     /// Queues that were running in the previous tick (to detect "queue finished").
     pub queue_was_busy: HashSet<String>,
     pub last_schedule_tick: chrono::NaiveDateTime,
+    /// Last antivirus failure already notified (a broken scanner must not notify per file).
+    pub last_av_error: Option<String>,
+    /// Last progress sent per job (diffing: unchanged rows don't wake the UI).
+    pub last_progress: HashMap<String, (Progress, std::time::Instant)>,
 }
 
 pub(crate) struct Inner {
@@ -162,6 +166,21 @@ impl Core {
             settings.sounds.complete_sound = "macos".into();
             db.set_setting("settings", &serde_json::to_string(&settings)?)?;
         }
+        // Stored capture lists predate the model-file extensions: merge them once so the
+        // clipboard monitor and the extension notice copied model links.
+        let refresh_defaults = settings.capture.defaults_merged_v < 1;
+        if refresh_defaults {
+            for ext in crate::settings::MODEL_CAPTURE_EXTENSIONS {
+                if !settings
+                    .capture
+                    .extensions
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(ext))
+                {
+                    settings.capture.extensions.push(ext.to_string());
+                }
+            }
+        }
 
         let mut categories = db.categories()?;
         for builtin in categories::builtin_categories() {
@@ -169,6 +188,30 @@ impl Core {
                 db.upsert_category(&builtin)?;
                 categories.push(builtin);
             }
+        }
+        // Same refresh for stored built-in lists: union new default extensions once (fresh
+        // installs already have them; extensions the user removes afterwards stay removed).
+        if refresh_defaults {
+            for builtin in categories::builtin_categories() {
+                let Some(stored) = categories
+                    .iter_mut()
+                    .find(|c| c.id == builtin.id && c.builtin)
+                else {
+                    continue;
+                };
+                let mut changed = false;
+                for e in &builtin.extensions {
+                    if !stored.extensions.iter().any(|x| x.eq_ignore_ascii_case(e)) {
+                        stored.extensions.push(e.clone());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    db.upsert_category(stored)?;
+                }
+            }
+            settings.capture.defaults_merged_v = 1;
+            db.set_setting("settings", &serde_json::to_string(&settings)?)?;
         }
         categories.sort_by_key(|c| c.position);
         let mut queues = db.queues()?;
@@ -242,6 +285,8 @@ impl Core {
             dirty: HashSet::new(),
             queue_was_busy: HashSet::new(),
             last_schedule_tick: chrono::Local::now().naive_local(),
+            last_av_error: None,
+            last_progress: HashMap::new(),
         };
         let core = Core(Arc::new(Inner {
             db,
@@ -322,6 +367,22 @@ impl Core {
         let _ = self.0.events.send(event);
     }
 
+    /// The virus scanner failed (missing or crashed): notify once per distinct problem so
+    /// the user knows files are not being scanned, without a notification per download.
+    pub(crate) fn notify_av_error(&self, detail: &str) {
+        let mut st = self.0.state.lock();
+        if st.last_av_error.as_deref() == Some(detail) {
+            return;
+        }
+        st.last_av_error = Some(detail.to_string());
+        drop(st);
+        tracing::warn!("antivirus scan failed: {detail}");
+        self.emit(CoreEvent::Notify {
+            title: "Virus scan failed".into(),
+            body: format!("{detail}\nDownloads are not being scanned."),
+        });
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.0.data_dir
     }
@@ -393,10 +454,27 @@ impl Core {
     // ----- settings -----------------------------------------------------------------------
 
     pub fn update_settings(&self, patch: &serde_json::Value) -> Result<Settings> {
+        fn validate_download_dir(dir: &std::path::Path) -> Result<()> {
+            if !dir.is_absolute() {
+                anyhow::bail!("the download folder must be an absolute path");
+            }
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot use {} as the download folder", dir.display()))?;
+            Ok(())
+        }
         let settings = {
             let mut st = self.0.state.lock();
             let mut s = st.settings.clone();
             s.apply_patch(patch).context("invalid settings")?;
+            // A download folder must be absolute and creatable — reject anything else
+            // instead of scattering downloads into surprising places.
+            if patch
+                .get("downloads")
+                .and_then(|d| d.get("defaultDir"))
+                .is_some()
+            {
+                validate_download_dir(&s.downloads.default_dir)?;
+            }
             st.settings = s.clone();
             s
         };
@@ -485,32 +563,67 @@ impl Core {
 
     pub fn update_item(&self, id: &str, patch: ItemPatch) -> Result<DownloadItem> {
         let _rt = crate::rt::enter();
+        let current = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
+        let mut name_patch = patch.file_name.clone().map(|v| sanitize_name(&v));
+        let mut dir_patch = patch.save_dir.clone();
+        // A category change moves an automatically-placed item to the new category's
+        // folder (an explicitly chosen folder stays).
+        if let Some(cat) = &patch.category
+            && *cat != current.category
+            && dir_patch.is_none()
+        {
+            let st = self.0.state.lock();
+            let settings = st.settings.clone();
+            let dir_of = |id: &str| {
+                let c = st.categories.iter().find(|c| c.id == id);
+                categories::save_dir_for(
+                    c,
+                    &settings.downloads.default_dir,
+                    settings.downloads.use_category_folders,
+                )
+            };
+            if dir_of(&current.category) == current.save_dir {
+                dir_patch = Some(dir_of(cat));
+            }
+        }
         let running = self.0.state.lock().jobs.contains_key(id);
-        if running && (patch.file_name.is_some() || patch.save_dir.is_some()) {
+        if running && (name_patch.is_some() || dir_patch.is_some()) {
             return Err(anyhow!("Pause the download before renaming or moving it"));
         }
-        let current = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
-        // Moving/renaming a finished file moves it on disk too.
-        if current.status == Status::Completed
-            && (patch.file_name.is_some() || patch.save_dir.is_some())
+        // Moving/renaming a finished file moves it on disk too (never over another file).
+        if current.status == Status::Completed && (name_patch.is_some() || dir_patch.is_some())
         {
             let from = current.path();
-            let to_dir = patch.save_dir.clone().unwrap_or(current.save_dir.clone());
-            let to_name = patch.file_name.clone().unwrap_or(current.file_name.clone());
-            let to = to_dir.join(sanitize_name(&to_name));
+            let to_dir = dir_patch.clone().unwrap_or(current.save_dir.clone());
+            let to_name = name_patch.clone().unwrap_or(current.file_name.clone());
+            let mut to = to_dir.join(sanitize_name(&to_name));
             if from.exists() && from != to {
                 std::fs::create_dir_all(&to_dir)?;
+                if to.exists() {
+                    // Same name taken there: keep both, the item follows the fresh name.
+                    if let Some(u) = prism_engine::filename::unique_path(
+                        &to_dir,
+                        &sanitize_name(&to_name),
+                        "",
+                        false,
+                    ) {
+                        to = u;
+                    }
+                }
                 move_file(&from, &to)?;
+                if let Some(n) = to.file_name().and_then(|n| n.to_str()) {
+                    name_patch = Some(n.to_string());
+                }
             }
         }
         let limit = patch.speed_limit;
         let connections = patch.connections;
         let updated = self
             .with_item(id, |item| {
-                if let Some(v) = patch.file_name {
-                    item.file_name = sanitize_name(&v);
+                if let Some(v) = name_patch {
+                    item.file_name = v;
                 }
-                if let Some(v) = patch.save_dir {
+                if let Some(v) = dir_patch {
                     item.save_dir = v;
                 }
                 if let Some(v) = patch.description {
@@ -583,6 +696,50 @@ impl Core {
         }
     }
 
+    /// "Ask" conflict handling at start time: the file is there and nothing said
+    /// overwrite — hold the item paused with a notification instead of starting.
+    /// Resuming a held item means "keep both" (the engine picks a fresh name).
+    fn hold_for_conflict(&self, item: &DownloadItem) -> bool {
+        const HOLD_MESSAGE: &str = "A file with this name already exists.";
+        if self.settings().downloads.conflict != crate::settings::ConflictAction::Ask {
+            return false;
+        }
+        if item.error.as_deref() == Some(HOLD_MESSAGE) {
+            return false;
+        }
+        let overwrite = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("destination"))
+            .and_then(|d| d.get("conflict"))
+            .and_then(|c| c.as_str())
+            == Some("overwrite");
+        if overwrite {
+            return false;
+        }
+        // Our own partial download resuming (or a fresh name): nothing to ask about.
+        if item.downloaded > 0 || item.resume.is_some() {
+            return false;
+        }
+        let dest = item.save_dir.join(&item.file_name);
+        if !dest.exists() {
+            return false;
+        }
+        self.with_item(&item.id, |i| {
+            i.status = Status::Paused;
+            i.error = Some(HOLD_MESSAGE.into());
+        });
+        self.emit(CoreEvent::Notify {
+            title: "Already downloaded?".into(),
+            body: format!(
+                "{}\nis already in {}. Resume to keep both, or remove it first.",
+                item.file_name,
+                item.save_dir.display()
+            ),
+        });
+        true
+    }
+
     pub(crate) fn start_item(&self, id: &str) -> Result<()> {
         let item = {
             let st = self.0.state.lock();
@@ -595,6 +752,12 @@ impl Core {
                 .ok_or_else(|| anyhow!("unknown item"))?
         };
         if item.trashed || item.status == Status::Completed {
+            return Ok(());
+        }
+        // "Ask when the file exists": never start over one — hold paused with a
+        // notification until the user renames/removes it (an explicit overwrite choice,
+        // or a resume of our own partial, still starts).
+        if self.hold_for_conflict(&item) {
             return Ok(());
         }
         self.with_item(id, |i| {
@@ -898,9 +1061,31 @@ impl Core {
                         item.status = p.status;
                     }
                 }
-                st.dirty.insert(id.clone());
-                out.push(p);
+                // Diffed emit: only rows that actually changed wake the UI (plus a 1 s
+                // heartbeat per row, so bars and ETAs stay smooth).
+                let send = match st.last_progress.get(&id) {
+                    None => true,
+                    Some((last, at)) => {
+                        p.status != last.status
+                            || p.detail != last.detail
+                            || p.size != last.size
+                            || p.connections != last.connections
+                            || p.fraction != last.fraction
+                            || p.downloaded.saturating_sub(last.downloaded) >= 65_536
+                            || last.downloaded.saturating_sub(p.downloaded) >= 65_536
+                            || p.speed.abs_diff(last.speed)
+                                >= (last.speed / 10).max(4096)
+                            || at.elapsed() >= std::time::Duration::from_secs(1)
+                    }
+                };
+                if send {
+                    st.last_progress.insert(id.clone(), (p.clone(), std::time::Instant::now()));
+                    st.dirty.insert(id.clone());
+                    out.push(p);
+                }
             }
+            let live: std::collections::HashSet<String> = st.jobs.keys().cloned().collect();
+            st.last_progress.retain(|id, _| live.contains(id));
             out
         };
         if !progress.is_empty() {
@@ -965,6 +1150,12 @@ impl Core {
                 let error = match &scan {
                     crate::antivirus::ScanResult::Infected { detail } => {
                         Some(format!("Antivirus: threat detected\n{detail}"))
+                    }
+                    crate::antivirus::ScanResult::Error { detail } => {
+                        // Scanner missing or crashed: tell the user once per distinct problem
+                        // instead of silently never scanning.
+                        self.notify_av_error(detail);
+                        None
                     }
                     _ => None,
                 };

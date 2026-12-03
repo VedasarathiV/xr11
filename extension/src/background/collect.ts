@@ -75,15 +75,36 @@ export function collectInPage(mode: BatchKind): CollectResult {
     }
   }
   if (mode === 'images') {
+    // Lazy-loader placeholder sources: skipped when the real file sits in data-*.
+    const PLACEHOLDER = /(blank|spacer|transparent|placeholder|pixel|1x1|loading|grey|gray)\.(gif|png|jpe?g|webp|svg)([?#]|$)/i;
+    const notPlaceholder = (u: string) => !PLACEHOLDER.test(u);
     document.querySelectorAll('img').forEach((img) => {
-      add(largestFromSrcset(img.getAttribute('srcset')) || img.currentSrc || img.src || img.getAttribute('data-src'), 'image', img.alt);
-      if (img.currentSrc && img.currentSrc !== img.src) add(img.src, 'image', img.alt);
+      const cands = [
+        largestFromSrcset(img.getAttribute('srcset')),
+        largestFromSrcset(img.getAttribute('data-srcset')),
+        img.getAttribute('data-original'),
+        img.getAttribute('data-full'),
+        img.getAttribute('data-large'),
+        img.getAttribute('data-src'),
+        img.currentSrc || null,
+        img.src || null,
+      ].filter((u): u is string => !!u);
+      const real = cands.filter(notPlaceholder);
+      for (const u of real.length ? real : cands.slice(0, 1)) add(u, 'image', img.alt);
     });
     document.querySelectorAll('picture source[srcset]').forEach((s) => add(largestFromSrcset(s.getAttribute('srcset')), 'image'));
     document.querySelectorAll<HTMLInputElement>('input[type=image][src]').forEach((i) => add(i.src, 'image', i.alt));
     document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
       if (imageExt.test(a.pathname)) add(a.href, 'image', a.textContent);
     });
+    // Galleries that paint pictures as CSS backgrounds (bounded: user-invoked scan only).
+    const all = Array.from(document.querySelectorAll('div, figure, a, span')).slice(0, 2000);
+    for (const el of all) {
+      const bg = getComputedStyle(el).backgroundImage;
+      const hit = bg ? bg.match(/url\("?(https?[^")]+)"?\)/) : null;
+      const u: string | undefined = hit?.[1];
+      if (u && imageExt.test(u)) add(u, 'image');
+    }
   }
   if (mode === 'videos') {
     document.querySelectorAll<HTMLMediaElement>('video, audio').forEach((m) => {

@@ -78,8 +78,8 @@ function videoFileStem(template: string, title: string, pageUrl: string): string
   return safe || "download";
 }
 
-/** The simple model: MP4 at a chosen quality, or MP3 audio only. */
-function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoChoice | undefined } {
+/** The simple model: MP4 at a chosen quality, or audio only (MP3 first, then originals). */
+function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; audios: VideoChoice[] } {
   const seen = new Set<string>();
   const video = all.filter((c) => {
     if (c.kind !== "video") return false;
@@ -88,8 +88,24 @@ function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoCho
     seen.add(key);
     return true;
   });
-  const mp3 = all.find((c) => c.kind === "audio" && c.audioFormat === "mp3") ?? all.find((c) => c.kind === "audio");
-  return { video, mp3 };
+  const audios = all.filter((c) => c.kind === "audio");
+  audios.sort((a, b) => (a.audioFormat === "mp3" ? 0 : 1) - (b.audioFormat === "mp3" ? 0 : 1));
+  return { video, audios };
+}
+
+/** How an audio choice reads in the list: MP3, or the original stream (M4A, Opus, …). */
+function audioRow(c: VideoChoice): VideoChoice {
+  if (!c.audioFormat || c.audioFormat === "mp3") {
+    return { ...c, label: "MP3", subLabel: `320 kbps${c.estSize ? ` · ~${formatBytes(c.estSize)}` : ""}` };
+  }
+  const rate = c.audioBitrateKbps ? ` · ${c.audioBitrateKbps} kbps` : "";
+  const size = c.estSize ? ` · ~${formatBytes(c.estSize)}` : "";
+  return { ...c, label: c.audioFormat.toUpperCase(), subLabel: `Original quality${rate}${size}` };
+}
+
+/** A failure worth one automatic retry (a hiccup, not a dead or protected page). */
+function looksTransient(msg: string): boolean {
+  return !/drm|protect|private|unavailable|not available|sign in|log ?in|login|playlist/i.test(msg);
 }
 
 export default function VideoWindow({ id }: { id: string }) {
@@ -118,35 +134,70 @@ export default function VideoWindow({ id }: { id: string }) {
   const container = (["mp4", "mkv", "webm"] as const).find((c) => c === settings?.video.container) ?? "mp4";
   const containerName = container === "webm" ? "WebM" : container.toUpperCase();
 
+  // Re-probing (manual Retry, or the one automatic retry below).
+  const [probeKey, setProbeKey] = useState(0);
+  const [audioId, setAudioId] = useState("");
+
   useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
     void (async () => {
       const c = await attempt(api.getVideo(id), t("Could not load the video"));
-      if (!c) return setError(t("This video request is no longer available."));
+      if (!c) {
+        if (!cancelled) setError(t("This video request is no longer available."));
+        return;
+      }
+      if (cancelled) return;
       setCap(c);
       try {
         const p = await api.probeVideo(c.pageUrl);
+        if (cancelled) return;
         setProbe(p);
         if (p.kind === "video") {
           const pref = settings?.video.preferredHeight ?? 1080;
           const pick = p.choices.find((x) => x.kind === "video" && (x.height ?? 0) <= pref) ?? p.choices[0];
-          // A quality picked in the browser's menu comes picked here; "Audio only" opens on MP3.
+          // A quality picked in the browser's menu comes picked here; "Audio only" opens on audio.
           const pre = c.preselected ? p.choices.find((x) => x.id === c.preselected) : undefined;
-          if (pre?.kind === "audio") setFormat("mp3");
+          if (pre?.kind === "audio") {
+            setFormat("mp3");
+            setAudioId(pre.id);
+          }
           setChoice((pre && pre.kind !== "audio" ? pre.id : pick?.id) ?? "");
         } else {
           setChoice("v1080");
           setEntries(new Set(p.entries.map((e) => e.url)));
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        // One automatic retry for transient failures, so a hiccup doesn't end the flow.
+        if (probeKey === 0 && looksTransient(msg)) {
+          timer = window.setTimeout(() => {
+            setError("");
+            setProbeKey(1);
+          }, 2000);
+        }
       }
     })();
-  }, [id, settings?.video.preferredHeight]);
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [id, settings?.video.preferredHeight, probeKey]);
+
+  const retryProbe = () => {
+    setError("");
+    setProbe(null);
+    setProbeKey((k) => k + 1);
+  };
 
   const choices = probe?.kind === "video" ? probe.choices : PLAYLIST_CHOICES;
-  const { video, mp3 } = useMemo(() => splitChoices(choices), [choices]);
+  const { video, audios } = useMemo(() => splitChoices(choices), [choices]);
   const drmProtected = probe?.kind === "video" && probe.hasDrm;
-  const picked = format === "mp3" ? mp3 : video.find((c) => c.id === choice) ?? video[0];
+  const audioPicked = audios.find((a) => a.id === audioId) ?? audios[0];
+  const picked = format === "mp3" ? audioPicked : video.find((c) => c.id === choice) ?? video[0];
+  const audioName = (audioPicked?.audioFormat ?? "mp3").toUpperCase();
   const subLangs = useMemo(() => (probe?.kind === "video" ? Object.keys(probe.subtitles ?? {}) : []), [probe]);
   const named = (probe?.kind === "video" ? probe.title : probe?.kind === "playlist" ? probe.title : null) ?? cap?.title;
   // The English fallback goes to the core; only the shown one is translated.
@@ -253,6 +304,9 @@ export default function VideoWindow({ id }: { id: string }) {
               <b>{t("Couldn’t read this page’s formats")}</b>
               <div className="t-small">{error}</div>
             </div>
+            <button type="button" className="btn btn--ghost" onClick={retryProbe}>
+              <Icon name="retry" size={14} /> {t("Retry")}
+            </button>
           </div>
         )}
         {drmProtected && (
@@ -282,7 +336,7 @@ export default function VideoWindow({ id }: { id: string }) {
               onChange={setFormat}
               options={[
                 { value: "mp4", label: t("{format} video", { format: containerName }) },
-                { value: "mp3", label: t("MP3 audio") },
+                { value: "mp3", label: t("Audio") },
               ]}
             />
             {canCut && (
@@ -308,10 +362,12 @@ export default function VideoWindow({ id }: { id: string }) {
             ))}
           </div>
         )}
-        {probe && !drmProtected && format === "mp3" && mp3 && (
+        {probe && !drmProtected && format === "mp3" && audioPicked && (
           <div className="choices" role="radiogroup" aria-label={t("Audio")}>
             <div className="qsec">{t("Audio only")}</div>
-            <ChoiceRow c={{ ...mp3, label: "MP3", subLabel: `320 kbps${mp3.estSize ? ` · ~${formatBytes(mp3.estSize)}` : ""}` }} on onPick={() => undefined} />
+            {audios.map((a) => (
+              <ChoiceRow key={a.id} c={audioRow(a)} on={a.id === audioPicked.id} onPick={() => setAudioId(a.id)} />
+            ))}
           </div>
         )}
 
@@ -423,14 +479,14 @@ export default function VideoWindow({ id }: { id: string }) {
               <Icon name="download" size={15} />
               {probe?.kind === "playlist"
                 ? format === "mp3"
-                  ? t("Download {number} as MP3", { number: entries.size })
+                  ? t("Download {number} as {format}", { number: entries.size, format: audioName })
                   : t("Download {count} videos", { count: entries.size })
                 : section
                   ? format === "mp3"
-                    ? t("Download {range} · {format}", { range: ltr(formatRange(section)), format: "MP3" })
+                    ? t("Download {range} · {format}", { range: ltr(formatRange(section)), format: audioName })
                     : t("Download {range} · {quality} {format}", { range: ltr(formatRange(section)), quality: quality(picked), format: containerName })
                   : format === "mp3"
-                    ? t("Download MP3")
+                    ? t("Download {format}", { format: audioName })
                     : picked
                       ? t("Download {quality} {format}", { quality: quality(picked), format: containerName })
                       : t("Download")}

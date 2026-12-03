@@ -11,7 +11,7 @@ export type Sheet =
   | { kind: "scheduler"; queueId?: string }
   | { kind: "grabber"; projectId?: string | null }
   | { kind: "insights" }
-  | { kind: "hfModels" }
+  | { kind: "hfModels"; repo?: string }
   | { kind: "whatsnew" };
 
 export type Dialog =

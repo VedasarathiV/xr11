@@ -8,8 +8,28 @@ async function current() {
   return getCurrentWindow();
 }
 
+async function mayFocus(): Promise<boolean> {
+  if (!inTauri) return true;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<boolean>("window_may_focus");
+  } catch {
+    return true;
+  }
+}
+
 export const win = {
   show: async () => {
+    const w = await current();
+    if (w) {
+      await w.show();
+      // Background opens (a browser download while xr11 sits in the tray) show without
+      // stealing the keyboard focus.
+      if (await mayFocus()) await w.setFocus();
+    }
+  },
+  /** Show and always focus (an explicit user gesture asked for this window). */
+  showAndFocus: async () => {
     const w = await current();
     if (w) {
       await w.show();
@@ -44,6 +64,14 @@ export async function pickFile(filters: { name: string; extensions: string[] }[]
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ directory: false, multiple: false, filters });
   return typeof r === "string" ? r : null;
+}
+
+export async function pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]> {
+  if (!inTauri) return [];
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ directory: false, multiple: true, filters });
+  if (Array.isArray(r)) return r.filter((x): x is string => typeof x === "string");
+  return typeof r === "string" ? [r] : [];
 }
 
 export async function pickSavePath(defaultPath: string, filters: { name: string; extensions: string[] }[]): Promise<string | null> {

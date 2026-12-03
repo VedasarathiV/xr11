@@ -33,7 +33,32 @@ function lmStudioRepoFolder(root: string, repo: HfRepo) {
   return fullPath(fullPath(base, owner), name);
 }
 
-export function HfModelsSheet() {
+/** `owner/model` from a model file link (Hugging Face / ModelScope `/resolve/`, GitHub `/blob/`, Kaggle): per-link subfolder instead of the flat Models root. */
+function modelSubfolder(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const clean = (s: string) =>
+    s
+      .replace(/[<>:\"|?*\u0000-\u001f]/g, "_")
+      .replace(/[. ]+$/, "")
+      .slice(0, 80);
+  const segs = u.pathname.split("/").filter(Boolean);
+  const before = (marker: string) => {
+    const i = segs.indexOf(marker);
+    return i > 1 && clean(segs[i - 2]) && clean(segs[i - 1]) ? `${clean(segs[i - 2])}/${clean(segs[i - 1])}` : null;
+  };
+  return (
+    before("resolve") ??
+    before("blob") ??
+    (segs[0] === "models" && segs.length > 2 && clean(segs[1]) && clean(segs[2]) ? `${clean(segs[1])}/${clean(segs[2])}` : null)
+  );
+}
+
+export function HfModelsSheet({ initial }: { initial?: string }) {
   const [ctx, setCtx] = useState<HfContext | null>(null);
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<HfHit[]>([]);
@@ -70,6 +95,12 @@ export function HfModelsSheet() {
       setModelRoot(value.folder);
     }).catch((e) => setError(repoError(e)));
     void searchModels("");
+  }, []);
+
+  // A pasted repo/tree/dataset link opens the sheet with it already loading.
+  useEffect(() => {
+    if (initial?.trim()) void openRepo(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openRepo = async (value: string) => {
@@ -162,7 +193,10 @@ export function HfModelsSheet() {
     const url = directUrl.trim();
     if (!url || busy) return;
     setBusy(true);
-    const capture = await attempt(api.addUrl({ url, category: "models", saveDir: ctx?.folder }), t("Could not add the model link"));
+    // A per-link subfolder (`owner/model`) instead of flattening into the Models root.
+    const sub = modelSubfolder(url);
+    const saveDir = sub && ctx?.folder ? fullPath(ctx.folder, sub) : ctx?.folder;
+    const capture = await attempt(api.addUrl({ url, category: "models", saveDir }), t("Could not add the model link"));
     setBusy(false);
     if (capture) {
       setDirectUrl("");

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile } from "../components/Visuals";
@@ -44,6 +45,14 @@ export default function BatchWindow({ id }: { id: string }) {
     .map((x) => x.replace(/^\./, "").toLowerCase())
     .filter(Boolean);
   const shown = entries.filter((e) => (cat === "all" || (e.category || "other") === cat) && (!exts.length || exts.includes(fileExtension(e.fileName || e.url))));
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virt = useVirtualizer({
+    count: shown.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 44,
+    overscan: 8,
+    getItemKey: (i) => shown[i]?.url ?? i,
+  });
   const sel = entries.filter((e) => checked.has(e.url));
   const allShown = shown.length > 0 && shown.every((e) => checked.has(e.url));
   const setAll = (on: boolean) => {
@@ -87,28 +96,34 @@ export default function BatchWindow({ id }: { id: string }) {
           <span>{t("Category")}</span>
           <span className="r">{t("Size")}</span>
         </div>
-        <div className="gtable__rows">
-          {shown.map((e) => (
-            <div
-              key={e.url}
-              className={`grow2${checked.has(e.url) ? "" : " is-off"}`}
-              onClick={() => {
-                const n = new Set(checked);
-                if (n.has(e.url)) n.delete(e.url);
-                else n.add(e.url);
-                setChecked(n);
-              }}
-            >
-              <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.fileName })} onChange={() => undefined} />
-              <FileTile item={{ fileName: e.fileName || e.url, kind: "http", category: e.category, media: null }} size={26} />
-              <span className="nm">
-                <b>{e.fileName || e.url.split("/").pop()}</b>
-                <small>{e.text ? `${e.text} · ` : ""}{hostOf(e.url)}</small>
-              </span>
-              <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
-              <span className="r tnum">{formatBytes(e.size)}</span>
-            </div>
-          ))}
+        <div className="gtable__rows" ref={scrollRef}>
+          <div style={{ height: virt.getTotalSize(), position: "relative" }}>
+            {virt.getVirtualItems().map((v) => {
+              const e = shown[v.index];
+              return (
+                <div
+                  key={e.url}
+                  className={`grow2${checked.has(e.url) ? "" : " is-off"}`}
+                  style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }}
+                  onClick={() => {
+                    const n = new Set(checked);
+                    if (n.has(e.url)) n.delete(e.url);
+                    else n.add(e.url);
+                    setChecked(n);
+                  }}
+                >
+                  <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.fileName })} onChange={() => undefined} />
+                  <FileTile item={{ fileName: e.fileName || e.url, kind: "http", category: e.category, media: null }} size={26} />
+                  <span className="nm">
+                    <b>{e.fileName || e.url.split("/").pop()}</b>
+                    <small>{e.text ? `${e.text} · ` : ""}{hostOf(e.url)}</small>
+                  </span>
+                  <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
+                  <span className="r tnum">{formatBytes(e.size)}</span>
+                </div>
+              );
+            })}
+          </div>
           {!shown.length && <p className="wempty">{batch ? t("No links match the filter.") : t("Loading…")}</p>}
         </div>
       </div>

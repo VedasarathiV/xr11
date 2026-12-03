@@ -573,6 +573,12 @@ export class VideoButton {
     if (!res.drmProtected && !res.protectionUnverified && best) {
       html += `<button class="item" role="menuitem" data-id="__best"><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">Best quality</span><span class="d">Download now, without waiting for the list</span></span><span class="go">${icons.download(16)}</span></button>`;
     }
+    // One-click MP3: the probe already resolved the audio format, so this starts it
+    // at once (silently with the confirmation off, pre-picked in the picker otherwise).
+    const mp3 = res.options.find((o) => o.group === 'audio' && o.formatId);
+    if (!res.drmProtected && !res.protectionUnverified && mp3?.formatId) {
+      html += `<button class="item" role="menuitem" data-id="__mp3"><span class="ic">${icons.audio(18)}</span><span class="tx"><span class="l">MP3 · download now</span><span class="d">Audio only, straight away</span></span><span class="go">${icons.download(16)}</span></button>`;
+    }
     if (res.protectionUnverified) {
       html += `<div class="empty">This stream could not be checked, so no download button is available.</div>`;
     } else if (!res.drmProtected && !res.options.length) {
@@ -594,6 +600,10 @@ export class VideoButton {
         if (!e.isTrusted) return;
         if (btn.dataset.id === '__best' && best) {
           void this.choose({ id: 'fmt:best', label: 'Best quality', group: 'video', formatId: 'best' }, res.title || title, best);
+          return;
+        }
+        if (btn.dataset.id === '__mp3' && mp3?.formatId) {
+          void this.choose({ id: '__mp3', label: 'MP3', group: 'audio', formatId: mp3.formatId }, res.title || title, res.pageUrl);
           return;
         }
         const opt = res.options.find((o) => o.id === btn.dataset.id);

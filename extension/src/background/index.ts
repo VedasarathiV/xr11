@@ -85,6 +85,12 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       return { ok: true };
     case 'videoOptions':
       return videoOptions(msg, sender.tab);
+    case 'pageVideo': {
+      // The popup on a video page: same formats the in-page menu would offer.
+      const tab = await tabInfo(msg.tabId);
+      if (!tab?.url) return { ok: false, error: 'no tab' };
+      return videoOptions({ pageUrl: tab.url, title: tab.title ?? '' }, tab);
+    }
     case 'videoDownload':
       await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
       return { ok: true } satisfies ActionResult;

@@ -42,6 +42,10 @@ pub struct CaptureInfo {
     pub exists: bool,
     /// The server asked for credentials.
     pub needs_auth: bool,
+    /// The probe came back as a web page: the file dialog should close itself, the video
+    /// picker with this id has the link now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirected_to_video: Option<String>,
 }
 
 /// One candidate link in a batch ("Download all links") selection dialog.
@@ -173,6 +177,13 @@ pub enum CoreEvent {
     MediaJob(crate::media::MediaJob),
     /// Ask the shell to bring the main window forward (second instance, tray, ...).
     ShowMain,
+    /// A pasted Hugging Face repo/tree/dataset link: open the AI-models sheet with it.
+    OpenModels {
+        repo: String,
+    },
+    /// Totals across running downloads (1 Hz): the status bar, sidebar and mini strip
+    /// read this instead of reducing every progress row themselves.
+    Aggregate { active: usize, speed: u64 },
     /// The app should exit (post action "exit").
     ExitRequested,
 }

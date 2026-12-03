@@ -11,7 +11,7 @@ import { categoryIcon, displayName } from "../../lib/present";
 import { useApp } from "../../lib/store";
 import type { Category } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { pickFolder } from "../../lib/win";
+import { pickFile, pickFolder } from "../../lib/win";
 
 /** Renders whichever small in-window dialog is open. */
 export function Dialogs() {
@@ -348,7 +348,27 @@ function BatchDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
           )}
         </>
       ) : (
-        <Field label={t("Addresses")} hint={t("Any text — every http(s), ftp and magnet address found is added.")}>
+        <Field
+          label={t("Addresses")}
+          hint={t("Any text — every http(s), ftp and magnet address found is added.")}
+          action={
+            <button
+              type="button"
+              className="btn btn--ghost"
+              disabled={busy}
+              onClick={async () => {
+                const path = await pickFile([{ name: "Text", extensions: ["txt", "text", "list", "urls"] }]);
+                if (!path) return;
+                setBusy(true);
+                const b = await attempt(api.batchFromFile(path), t("Could not build the list"));
+                setBusy(false);
+                if (b) onClose();
+              }}
+            >
+              {t("Import from a file")}
+            </button>
+          }
+        >
           <TextArea value={text} onChange={setText} label={t("Addresses")} rows={7} placeholder={t("Paste links, one per line")} />
         </Field>
       )}

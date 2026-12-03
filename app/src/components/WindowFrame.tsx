@@ -15,6 +15,7 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   addurl: [600, 300],
   mini: [360, 220],
   dropzone: [112, 112],
+  tools: [760, 600],
 };
 
 interface Props {

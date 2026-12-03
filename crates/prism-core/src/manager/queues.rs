@@ -29,6 +29,40 @@ impl Core {
             .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
             .filter(|e| !e.is_empty())
             .collect();
+        // A renamed category keeps its files: move the automatic folder with it (an
+        // explicit folder, or a target that already exists, stays untouched).
+        let existing = self
+            .0
+            .state
+            .lock()
+            .categories
+            .iter()
+            .find(|x| x.id == c.id)
+            .cloned();
+        if let Some(existing) = existing
+            && existing.save_dir.is_none()
+            && c.save_dir.is_none()
+            && existing.name != c.name
+        {
+            let s = self.settings();
+            let from = crate::categories::save_dir_for(
+                Some(&existing),
+                &s.downloads.default_dir,
+                s.downloads.use_category_folders,
+            );
+            let to = crate::categories::save_dir_for(
+                Some(&c),
+                &s.downloads.default_dir,
+                s.downloads.use_category_folders,
+            );
+            if from != to
+                && from.is_dir()
+                && !to.exists()
+                && let Err(e) = std::fs::rename(&from, &to)
+            {
+                tracing::warn!("could not move the category folder: {e}");
+            }
+        }
         self.0.db.upsert_category(&c)?;
         let cats = {
             let mut st = self.0.state.lock();
@@ -449,7 +483,26 @@ impl Core {
                     tracing::warn!("post action command failed: {e}");
                 }
             }
-            PostAction::Exit => self.emit(CoreEvent::ExitRequested),
+            // "Exit xr11" counts down like the power actions (cancellable in the banner)
+            // instead of quitting at once.
+            PostAction::Exit => {
+                let token = tokio_util::sync::CancellationToken::new();
+                *self.0.post_action_cancel.lock() = Some(token.clone());
+                self.emit(CoreEvent::PostActionPending {
+                    action: PostAction::Exit,
+                    seconds: POST_ACTION_GRACE_SECS,
+                });
+                let core = self.clone();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        _ = token.cancelled() => tracing::info!("post action cancelled"),
+                        _ = tokio::time::sleep(Duration::from_secs(POST_ACTION_GRACE_SECS as u64)) => {
+                            core.checkpoint().await;
+                            core.emit(CoreEvent::ExitRequested);
+                        }
+                    }
+                });
+            }
             power => {
                 let token = tokio_util::sync::CancellationToken::new();
                 *self.0.post_action_cancel.lock() = Some(token.clone());

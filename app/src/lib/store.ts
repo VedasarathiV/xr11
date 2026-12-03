@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
 import { NATIVE_SOUNDS, soundFile } from "./sounds";
+import { useUi } from "./ui";
 import type {
   Bootstrap,
   Category,
@@ -43,6 +44,7 @@ export interface AppState {
   search: string;
   sort: { key: SortKey; dir: 1 | -1 };
   postAction: { action: string; deadline: number } | null;
+  aggregate: { active: number; speed: number };
 
   init: () => Promise<void>;
   setView: (v: View) => void;
@@ -72,6 +74,7 @@ export const useApp = create<AppState>((set, get) => ({
   search: "",
   sort: { key: "added", dir: -1 },
   postAction: null,
+  aggregate: { active: 0, speed: 0 },
 
   init: async () => {
     if (get().ready) return;
@@ -148,12 +151,30 @@ export function handleEvent(e: CoreEvent) {
       // #41: progress that arrives after its download finished would keep the row "downloading"
       // until the window is opened again. A download that starts again always reports an active
       // status (itemUpdated) before its first progress, so a stopped item's progress is stale.
-      const progress = { ...st.progress };
+      // Merge (the backend sends only changed rows) and skip the update when nothing
+      // actually changed, so the list doesn't re-render at tick rate.
+      let progress: Record<string, Progress> | null = null;
       for (const p of e.payload) {
         const item = st.items[p.id];
-        if (!item || isActive(item.status)) progress[p.id] = p;
+        if (item && !isActive(item.status)) continue;
+        const prev = st.progress[p.id];
+        if (
+          prev &&
+          prev.status === p.status &&
+          prev.downloaded === p.downloaded &&
+          prev.size === p.size &&
+          prev.speed === p.speed &&
+          prev.etaSecs === p.etaSecs &&
+          prev.connections === p.connections &&
+          prev.detail === p.detail &&
+          prev.fraction === p.fraction
+        ) {
+          continue;
+        }
+        if (!progress) progress = { ...st.progress };
+        progress[p.id] = p;
       }
-      useApp.setState({ progress });
+      if (progress) useApp.setState({ progress });
       break;
     }
     case "queuesChanged":
@@ -179,6 +200,16 @@ export function handleEvent(e: CoreEvent) {
         api.grabberProjects().then((grabberProjects) => useApp.setState({ grabberProjects }));
       }
       break;
+    case "openModels":
+      useUi.getState().openSheet({ kind: "hfModels", repo: e.payload.repo });
+      break;
+    case "aggregate": {
+      const cur = st.aggregate;
+      if (cur.active !== e.payload.active || cur.speed !== e.payload.speed) {
+        useApp.setState({ aggregate: { active: e.payload.active, speed: e.payload.speed } });
+      }
+      break;
+    }
     default:
       break;
   }

@@ -25,6 +25,13 @@ body.is-resizing-v * {
 }
 
 .spacer { flex: 1; }
+
+/* First-paint skeleton while the main window waits for bootstrap (static, no data). */
+.skel { display: flex; height: 100%; }
+.skel__side { width: 232px; flex: none; padding: 56px 12px 12px; display: grid; gap: 8px; align-content: start; }
+.skel__main { flex: 1; min-width: 0; padding: 56px 16px 12px; display: grid; gap: 10px; align-content: start; }
+.skel__bar { border-radius: 8px; background: var(--control-bg); position: relative; overflow: hidden; }
+.skel__bar::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent); animation: prism-indeterminate 1.4s var(--ease-in-out) infinite; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .muted { color: var(--text-tertiary); }
@@ -145,6 +152,8 @@ button.input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3p
 }
 .textarea:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px rgb(var(--accent-rgb) / 0.22); }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 12.5px; color: var(--text-secondary); cursor: default; }
+.check--disabled { opacity: 0.45; }
+.check--disabled .checkbox { cursor: not-allowed; }
 .checkbox { cursor: default; }
 .stepper { display: inline-flex; align-items: center; height: var(--control-h); border-radius: 8px; background: var(--input-bg); box-shadow: inset 0 0 0 1px var(--input-border); }
 .stepper button { width: 28px; height: 100%; display: grid; place-items: center; color: var(--text-secondary); border-radius: 8px; }

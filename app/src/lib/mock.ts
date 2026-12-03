@@ -97,7 +97,7 @@ const seeds: Seed[] = [
   ["lecture-08-distributed-systems.mp4", "https://ocw.example.edu/lectures/08.m3u8", 1.3 * GB, "failed", 0.27, "video", { kind: "hls", error: "Server returned 403 Forbidden — the link has expired. Use Refresh address." }],
   ["The Art of Computer Programming Vol 1.epub", "https://books.example.com/taocp1.epub", 14.2 * MB, "completed", 1, "documents"],
   ["wallpapers-4k-pack.7z", "https://cdn.example.net/wallpapers/4k-pack.7z", 940 * MB, "idle", 0, "images", { queueId: "night" }],
-  ["llama-weights-q4.gguf", "https://huggingface.co/x/model/resolve/main/q4.gguf", 4.9 * GB, "idle", 0, "other", { queueId: "night" }],
+  ["llama-weights-q4.gguf", "https://huggingface.co/x/model/resolve/main/q4.gguf", 4.9 * GB, "idle", 0, "models", { queueId: "night" }],
   ["podcast-episode-212.mp3", "https://media.example.fm/ep212.mp3", 86 * MB, "completed", 1, "music"],
   ["GIMP-3.2.0-setup.exe", "https://download.gimp.org/gimp/v3.2/windows/gimp-3.2.0-setup.exe", 356 * MB, "completed", 1, "programs"],
   ["Sintel (2010) 4K.mkv", "https://www.youtube.com/watch?v=eRsGyueVLvQ", 2.6 * GB, "paused", 0.52, "video", { kind: "video", media: { title: "Sintel", quality: "2160p · VP9", site: "youtube.com", duration: 888 } }],
@@ -233,6 +233,8 @@ function partMark(secs: number): string {
   return h ? `${h}h${two(m)}m${two(ss)}s` : m ? `${m}m${two(ss)}s` : `${ss}s`;
 }
 
+let ticks = 0;
+
 function tick() {
   const progress: Progress[] = [];
   for (const item of Object.values(items)) {
@@ -275,6 +277,11 @@ function tick() {
     }
   }
   if (progress.length) emit({ type: "progress", payload: progress });
+  // Mirror the shell's 1 Hz totals (the status bar, sidebar and mini read these).
+  ticks += 1;
+  if (ticks % 4 === 0) {
+    emit({ type: "aggregate", payload: { active: progress.length, speed: progress.reduce((s, p) => s + p.speed, 0) } });
+  }
 }
 setInterval(tick, 250);
 
@@ -876,7 +883,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   hf_present: () => ({ onDisk: [], listed: [] }),
   hf_add: ({ args }) => {
     const a = args as { id: string; files: { path: string; size: number }[]; mode?: StartMode | null };
-    for (const f of a.files) newItem(f.path.split("/").pop()!, `https://huggingface.co/${a.id}/resolve/main/${f.path}`, f.size, "other", startStatus(a.mode ?? { type: "now" }));
+    for (const f of a.files) newItem(f.path.split("/").pop()!, `https://huggingface.co/${a.id}/resolve/main/${f.path}`, f.size, "models", startStatus(a.mode ?? { type: "now" }));
     return a.files.length;
   },
   add_torrent: ({ args }) => {

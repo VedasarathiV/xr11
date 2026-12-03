@@ -76,9 +76,11 @@ impl Default for General {
             launch_at_startup: true,
             start_minimized: false,
             close_to_tray: true,
-            show_capture_dialog: true,
+            // Quiet-first: browser downloads start with a notification instead of a
+            // dialog (the dialog stays one toggle away in Settings).
+            show_capture_dialog: false,
             show_progress_window: false,
-            show_completion_dialog: true,
+            show_completion_dialog: false,
             notifications: true,
             confirm_delete: true,
             use_trash: true,
@@ -184,7 +186,9 @@ impl Default for Downloads {
     fn default() -> Self {
         Self {
             default_dir: crate::paths::default_download_dir(),
-            use_category_folders: true,
+            // Flat by default: files land straight in Downloads (category folders stay
+            // one toggle away in Settings).
+            use_category_folders: false,
             default_connections: 8,
             max_connections: 32,
             conflict: ConflictAction::Ask,
@@ -271,6 +275,10 @@ pub enum BypassKey {
 pub struct Capture {
     pub enabled: bool,
     pub extensions: Vec<String>,
+    /// Default refreshes applied to already-stored settings (1 = capture extensions +
+    /// built-in category extensions for model files).
+    #[serde(default)]
+    pub defaults_merged_v: u32,
     pub mime_types: Vec<String>,
     /// Sites (wildcards) whose downloads are never captured.
     pub excluded_sites: Vec<String>,
@@ -284,11 +292,18 @@ pub struct Capture {
 
 pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
     "3gp", "7z", "aac", "ace", "aif", "aiff", "apk", "appimage", "arj", "asf", "avi", "bin", "bz2",
-    "cab", "deb", "dmg", "exe", "flac", "flv", "gz", "gzip", "img", "iso", "lzh", "m4a", "m4v",
-    "mkv", "mov", "mp3", "mp4", "mpa", "mpe", "mpeg", "mpg", "msi", "msix", "msu", "ogg", "ogv",
-    "opus", "pdf", "pkg", "ppt", "pptx", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb", "rpm",
-    "sea", "sit", "sitx", "tar", "tgz", "tif", "tiff", "torrent", "wav", "webm", "wma", "wmv",
-    "xz", "z", "zip", "zst",
+    "cab", "ckpt", "deb", "dmg", "exe", "flac", "flv", "ggml", "gguf", "gz", "gzip", "h5", "img",
+    "iso", "lzh", "m4a", "m4v", "mkv", "mlmodel", "model", "mov", "mp3", "mp4", "mpa", "mpe",
+    "mpeg", "mpg", "msi", "msix", "msu", "msgpack", "ogg", "ogv", "onnx", "opus", "ot", "pb",
+    "pdf", "pkg", "ppt", "pptx", "pt", "pth", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb",
+    "rpm", "safetensors", "sea", "sit", "sitx", "tar", "tflite", "tgz", "tif", "tiff", "torrent",
+    "wav", "webm", "weights", "wma", "wmv", "xz", "z", "zip", "zst",
+];
+
+/// Model-file extensions merged into already-stored capture lists once (migration v1).
+pub const MODEL_CAPTURE_EXTENSIONS: &[&str] = &[
+    "ckpt", "ggml", "gguf", "h5", "mlmodel", "model", "msgpack", "onnx", "ot", "pb", "pt",
+    "pth", "safetensors", "tflite", "weights",
 ];
 
 impl Default for Capture {
@@ -321,6 +336,8 @@ impl Default for Capture {
             bypass_key: BypassKey::Alt,
             video_button: true,
             video_min_duration_secs: 0,
+            // Fresh installs already have every default extension.
+            defaults_merged_v: 1,
         }
     }
 }

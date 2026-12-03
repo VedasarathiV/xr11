@@ -14,13 +14,52 @@ mod windows;
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
 use prism_core::settings::Settings;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
 pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
 pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+/// What tapping a notification does, registered under the notification id.
+enum NotifyClick {
+    /// A finished download: reveal it in its folder.
+    Reveal(PathBuf),
+    ShowMain,
+    OpenTools,
+    None,
+}
+
+static NOTIFY_IDS: AtomicI32 = AtomicI32::new(1);
+static NOTIFY_ACTIONS: std::sync::LazyLock<Mutex<HashMap<i32, NotifyClick>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn remember_click(action: NotifyClick) -> i32 {
+    let id = NOTIFY_IDS.fetch_add(1, Ordering::Relaxed);
+    let mut actions = NOTIFY_ACTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    actions.insert(id, action);
+    while actions.len() > 128 {
+        let Some(min) = actions.keys().min().copied() else {
+            break;
+        };
+        actions.remove(&min);
+    }
+    id
+}
+
+/// Take a tap's action (one-shot); an unknown id opens the main window.
+fn take_click(id: i32) -> NotifyClick {
+    NOTIFY_ACTIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id)
+        .unwrap_or(NotifyClick::ShowMain)
+}
 
 fn main() {
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). xr11 1.1.8–1.2.2 forced the
@@ -93,6 +132,36 @@ fn main() {
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
+            // Tapping a notification acts on it (reveal the file, open a window).
+            // Registered before the first notification: taps before any handler exist
+            // report nothing.
+            {
+                let taps = handle.clone();
+                let _ = handle.notification().on_action(move |performed| {
+                    if performed.action_id() != "tap" {
+                        return;
+                    }
+                    let Some(n) = performed.notification() else {
+                        return;
+                    };
+                    match take_click(n.id()) {
+                        NotifyClick::Reveal(path) => {
+                            if path.exists() {
+                                let _ = taps.opener().reveal_item_in_dir(&path);
+                            } else if let Some(dir) = path.parent().filter(|d| d.is_dir()) {
+                                let _ = taps.opener().open_path(dir.to_string_lossy(), None::<&str>);
+                            } else {
+                                windows::show_main(&taps);
+                            }
+                        }
+                        NotifyClick::ShowMain => windows::show_main(&taps),
+                        NotifyClick::OpenTools => {
+                            let _ = windows::open(&taps, "tools", None);
+                        }
+                        NotifyClick::None => {}
+                    }
+                });
+            }
             spawn_event_forwarder(handle.clone(), core.clone());
 
             let settings = core.settings();
@@ -154,6 +223,9 @@ fn main() {
             {
                 apply_window_material(&main, &window.state::<Core>().settings());
             }
+            if let WindowEvent::Destroyed = event {
+                windows::forget_window(window.label());
+            }
             if window.label() == "main"
                 && let WindowEvent::CloseRequested { api, .. } = event
                 && !QUITTING.load(Ordering::SeqCst)
@@ -190,6 +262,7 @@ fn main() {
             commands::hf_add,
             commands::batch_from_pattern,
             commands::batch_from_text,
+            commands::batch_from_file,
             commands::get_batch,
             commands::confirm_batch,
             commands::cancel_batch,
@@ -254,6 +327,15 @@ fn main() {
             commands::toggle_mini,
             commands::toggle_dropzone,
             commands::show_main,
+            commands::window_may_focus,
+            commands::wake_supported,
+            commands::media_inspect,
+            commands::media_plan,
+            commands::media_start,
+            commands::media_jobs,
+            commands::media_cancel,
+            commands::media_clear,
+            commands::resolve_save_dir,
             commands::main_window_starts_visible,
             commands::native_material,
             commands::app_run_id,
@@ -500,6 +582,10 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
     tauri::async_runtime::spawn(async move {
         let mut was_active = None::<bool>;
         let mut last_tooltip = std::time::Instant::now();
+        let mut last_hidden_forward = std::time::Instant::now();
+        // Settings change rarely: read them once, refresh on SettingsChanged instead of
+        // cloning the whole document for every 4 Hz progress event.
+        let mut settings = core.settings();
         // Ids an auto-opened progress window already covers for their current active run.
         // Lives here (not in the frontend) because every open window would otherwise react
         // to the same event independently and race to open duplicate windows.
@@ -520,10 +606,54 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &app,
                 &core,
                 &event,
+                &settings,
                 &mut was_active,
                 &mut last_tooltip,
                 &mut opened_progress,
             );
+            if matches!(event, CoreEvent::SettingsChanged(_)) {
+                settings = core.settings();
+            }
+            if let CoreEvent::Progress(list) = &event {
+                // Progress wakes webviews: nobody looking at details gets it at most 1 Hz
+                // (the tray above already ran on the full stream).
+                let main_visible = app
+                    .get_webview_window("main")
+                    .is_some_and(|w| w.is_visible().unwrap_or(false));
+                if !main_visible {
+                    let detail_open = app.webview_windows().keys().any(|l| {
+                        (l.starts_with("details-") || l.starts_with("progress-"))
+                            && app
+                                .get_webview_window(l)
+                                .is_some_and(|w| w.is_visible().unwrap_or(false))
+                    });
+                    let now = std::time::Instant::now();
+                    if !detail_open
+                        && now.duration_since(last_hidden_forward)
+                            < std::time::Duration::from_secs(1)
+                    {
+                        continue;
+                    }
+                    last_hidden_forward = now;
+                }
+                // Targeted: the main list and the mini strip get everything, a details or
+                // progress window only its own row, and dialogs nothing at all.
+                for (label, window) in app.webview_windows() {
+                    if label == "main" || label == "mini" {
+                        let _ = window.emit("core", &event);
+                    } else if let Some(id) = label
+                        .strip_prefix("details-")
+                        .or_else(|| label.strip_prefix("progress-"))
+                    {
+                        let own: Vec<_> =
+                            list.iter().filter(|p| p.id == id).cloned().collect();
+                        if !own.is_empty() {
+                            let _ = window.emit("core", &CoreEvent::Progress(own));
+                        }
+                    }
+                }
+                continue;
+            }
             let _ = app.emit("core", &event);
         }
     });
@@ -532,6 +662,13 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
 /// A file of a Hugging Face model downloading in its queue (no window per file).
 fn in_model_queue(item: &prism_core::model::DownloadItem) -> bool {
     item.queue_id.as_deref() == Some(prism_core::huggingface::QUEUE_ID)
+}
+
+/// Is the user looking at xr11 right now (any window focused)?
+fn any_focused(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .values()
+        .any(|w| w.is_focused().unwrap_or(false))
 }
 
 /// Opens the item's progress window the first time it's seen active, when the setting is on.
@@ -562,32 +699,50 @@ fn side_effects(
     app: &AppHandle,
     core: &Core,
     event: &CoreEvent,
+    settings: &Settings,
     was_active: &mut Option<bool>,
     last_tooltip: &mut std::time::Instant,
     opened_progress: &mut std::collections::HashSet<String>,
 ) {
-    let settings = core.settings();
-    let notify = |title: &str, body: &str| {
+    let notify = |title: &str, body: &str, action: NotifyClick| {
         if settings.general.notifications {
             let title = i18n::tr(title, &[]);
-            let _ = app.notification().builder().title(title).body(body).show();
+            let _ = app
+                .notification()
+                .builder()
+                .id(remember_click(action))
+                .title(title)
+                .body(body)
+                .show();
+        }
+    };
+    // Events the main window also toasts (failed, queue finished, generic notices):
+    // while the main window is focused the toast is enough, the OS banner would
+    // double it. (Toasts live in the main window, so other focused windows still
+    // get the banner.)
+    let main_focused = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    let notify_bg = |title: &str, body: &str, action: NotifyClick| {
+        if !main_focused {
+            notify(title, body, action);
         }
     };
     match event {
         CoreEvent::ItemsAdded(items) => {
             for item in items {
-                maybe_open_progress_window(app, &settings, opened_progress, item);
+                maybe_open_progress_window(app, settings, opened_progress, item);
             }
         }
         CoreEvent::ItemUpdated(item) => {
-            maybe_open_progress_window(app, &settings, opened_progress, item);
+            maybe_open_progress_window(app, settings, opened_progress, item);
         }
         CoreEvent::CaptureRequested(info) => {
             if let Err(e) = windows::open(app, "capture", Some(&info.id)) {
                 // Never lose a download because its dialog could not open: start it directly.
                 tracing::error!("could not open the Download File window: {e}");
                 match core.confirm_capture_default(&info.id) {
-                    Ok(name) => notify("Download added", &name),
+                    Ok(name) => notify("Download added", &name, NotifyClick::ShowMain),
                     Err(e) => tracing::error!("could not start captured download: {e:#}"),
                 }
             }
@@ -606,33 +761,43 @@ fn side_effects(
             if in_model_queue(item) {
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
-            } else if settings.general.show_completion_dialog {
+            } else if settings.general.show_completion_dialog && any_focused(app) {
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else {
-                notify("Download complete", &item.file_name);
+                // Nobody looking at xr11 (or the dialog off): a notification that never
+                // disturbs the screen instead of a window over the browser or a game.
+                // Tapping it reveals the file in its folder.
+                notify(
+                    "Download complete",
+                    &item.file_name,
+                    NotifyClick::Reveal(item.path()),
+                );
             }
         }
         CoreEvent::Failed(item) => {
-            notify(
+            notify_bg(
                 "Download failed",
                 &format!(
                     "{}\n{}",
                     item.file_name,
                     item.error.clone().unwrap_or_default()
                 ),
+                NotifyClick::ShowMain,
             );
         }
-        CoreEvent::QueueFinished { name, .. } => notify(
+        CoreEvent::QueueFinished { name, .. } => notify_bg(
             "Queue finished",
             &i18n::tr("{name} has no more downloads.", &[("name", name)]),
+            NotifyClick::ShowMain,
         ),
-        CoreEvent::Notify { title, body } => notify(title, body),
+        CoreEvent::Notify { title, body } => notify_bg(title, body, NotifyClick::ShowMain),
         CoreEvent::LeftToBrowser { host } => notify(
             "Downloading in the browser",
             &i18n::tr(
                 "{host} lets only a web browser download this file, so the browser is downloading it.",
                 &[("host", host)],
             ),
+            NotifyClick::None,
         ),
         CoreEvent::OpenTorrent { source } => {
             if let Err(e) = windows::open(app, "torrent", Some(&encode_path(source))) {
@@ -643,10 +808,7 @@ fn side_effects(
             // A long conversion that finished while nobody was looking at xr11.
             use prism_core::media::{JobState, MediaOp};
             let took = job.finished_at.zip(job.started_at).map(|(b, a)| b - a);
-            let looking = app
-                .webview_windows()
-                .values()
-                .any(|w| w.is_focused().unwrap_or(false));
+            let looking = any_focused(app);
             if took.is_some_and(|ms| ms >= 10_000) && !looking {
                 let output = job
                     .output
@@ -656,11 +818,17 @@ fn side_effects(
                     .unwrap_or_else(|| job.name.clone());
                 match (job.state, &job.op) {
                     (JobState::Done, MediaOp::Shrink { .. }) => {
-                        notify("Smaller file ready", &output)
+                        notify("Smaller file ready", &output, NotifyClick::OpenTools)
                     }
-                    (JobState::Done, MediaOp::Zip) => notify("ZIP file ready", &output),
-                    (JobState::Done, _) => notify("Conversion finished", &output),
-                    (JobState::Failed, _) => notify("Conversion failed", &job.name),
+                    (JobState::Done, MediaOp::Zip) => {
+                        notify("ZIP file ready", &output, NotifyClick::OpenTools)
+                    }
+                    (JobState::Done, _) => {
+                        notify("Conversion finished", &output, NotifyClick::OpenTools)
+                    }
+                    (JobState::Failed, _) => {
+                        notify("Conversion failed", &job.name, NotifyClick::OpenTools)
+                    }
                     _ => {}
                 }
             }
@@ -673,6 +841,9 @@ fn side_effects(
             settings.sounds.volume,
         ),
         CoreEvent::ShowMain => windows::show_main(app),
+        // The AI-models sheet lives in the main window: bring it forward, the page opens
+        // the sheet itself from the forwarded event.
+        CoreEvent::OpenModels { .. } => windows::show_main(app),
         CoreEvent::ExitRequested => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { quit(&app).await });
@@ -687,7 +858,7 @@ fn side_effects(
                         if items.len() > 3 {
                             names.push("…");
                         }
-                        notify("Added to the list", &names.join("\n"));
+                        notify("Added to the list", &names.join("\n"), NotifyClick::ShowMain);
                     }
                     Ok(_) => {}
                     Err(e) => tracing::error!("could not add the copied links: {e:#}"),
@@ -720,6 +891,9 @@ fn side_effects(
                     release_free_memory();
                 }
                 tray::update(app, active, speed, *was_active != Some(is_active));
+                // Same tick feeds the status bar, sidebar and mini strip (1 Hz totals
+                // instead of each reducing every progress row at tick rate).
+                let _ = app.emit("core", &CoreEvent::Aggregate { active, speed });
                 *was_active = Some(is_active);
                 *last_tooltip = std::time::Instant::now();
             }
@@ -735,6 +909,7 @@ fn side_effects(
         if active == 0 && *was_active == Some(true) {
             release_free_memory();
             tray::update(app, 0, 0, true);
+            let _ = app.emit("core", &CoreEvent::Aggregate { active: 0, speed: 0 });
             *was_active = Some(false);
         }
     }

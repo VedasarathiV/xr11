@@ -149,7 +149,7 @@ export const api = {
     invoke<HfPresent>("hf_present", { args }),
   hfAdd: (args: HfAddArgs) => invoke<number>("hf_add", { args }),
 
-  addUrl: (args: { url: string; referer?: string; username?: string; password?: string; fileName?: string; category?: string; saveDir?: string }) =>
+  addUrl: (args: { url: string; referer?: string; username?: string; password?: string; token?: string; cookies?: string; fileName?: string; category?: string; saveDir?: string }) =>
     invoke<CaptureInfo>("add_url", { args }),
   getCapture: (id: string) => invoke<CaptureInfo | null>("get_capture", { id }),
   confirmCapture: (decision: CaptureDecision) => invoke<DownloadItem>("confirm_capture", { decision }),
@@ -164,6 +164,7 @@ export const api = {
 
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
+  batchFromFile: (path: string) => invoke<BatchInfo>("batch_from_file", { path }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
   confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode }) =>
     invoke<number>("confirm_batch", { decision }),
@@ -259,6 +260,14 @@ export const api = {
   toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),
+  wakeSupported: () => invoke<boolean>("wake_supported"),
+  mediaInspect: (paths: string[]) => invoke<import("./media").MediaFile[]>("media_inspect", { paths }),
+  mediaPlan: (files: import("./media").MediaFile[], targetBytes: number) => invoke<import("./media").ShrinkPlan[]>("media_plan", { files, targetBytes }),
+  mediaStart: (req: import("./media").MediaRequest) => invoke<import("./media").MediaJob[]>("media_start", { req }),
+  mediaJobs: () => invoke<import("./media").MediaJob[]>("media_jobs"),
+  mediaCancel: (id: string) => invoke<void>("media_cancel", { id }),
+  mediaClear: () => invoke<import("./media").MediaJob[]>("media_clear"),
+  resolveSaveDir: (categoryId: string) => invoke<string>("resolve_save_dir", { categoryId }),
   appRunId: () => invoke<number>("app_run_id"),
   /** Whether the OS puts a material (Mica / vibrancy) behind the window. */
   nativeMaterial: () => invoke<boolean>("native_material"),

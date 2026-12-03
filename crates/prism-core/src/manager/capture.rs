@@ -287,6 +287,13 @@ fn server_named(probe: &jobs::ProbeResult, url: &str) -> bool {
 }
 
 impl Core {
+    /// Where a category's files go (for the UI's folder suggestions; the core always
+    /// recomputes this itself when the download is confirmed).
+    pub fn category_folder(&self, category: &str) -> PathBuf {
+        let settings = self.settings();
+        self.resolve_save_dir(&settings, category)
+    }
+
     pub(crate) fn resolve_save_dir(&self, settings: &Settings, category: &str) -> PathBuf {
         let st = self.0.state.lock();
         let cat = st.categories.iter().find(|c| c.id == category);
@@ -306,7 +313,7 @@ impl Core {
             .unwrap_or_else(|| name_from_url(&n.url));
         let category = n.category.clone().unwrap_or_else(|| {
             let st = self.0.state.lock();
-            categories::classify(&st.categories, &file_name)
+            categories::classify_url(&st.categories, &file_name, &n.url)
         });
         let save_dir = n
             .save_dir
@@ -424,10 +431,47 @@ impl Core {
                 n.url = file;
                 probed = None;
             }
+            // Same for GitHub's file pages (`/blob/` → the raw file).
+            if let Some(raw) = github_raw_url(&n.url) {
+                n.url = raw;
+                probed = None;
+            }
+        }
+        // A repo/tree/dataset page has no single file: the AI-models sheet opens with it
+        // (any source — picking files is mandatory, so quiet mode doesn't skip it).
+        if n.kind.is_none() && is_get(&n) {
+            let server = crate::huggingface::endpoint(&self.settings().hugging_face);
+            if let Some(crate::huggingface::Link::Repo(_)) =
+                crate::huggingface::parse(&n.url, &server)
+            {
+                let url = n.url.clone();
+                self.emit(CoreEvent::OpenModels { repo: url.clone() });
+                return CaptureInfo {
+                    id: new_id(),
+                    source,
+                    kind: ItemKind::Http,
+                    url,
+                    ..Default::default()
+                };
+            }
         }
         // A typed or copied link to a video page (YouTube, Vimeo, ...) gets the quality
         // picker instead of the plain file dialog, like IDM's video panel.
         if source != CaptureSource::Browser && is_video_page(&n.url) {
+            let v = self.open_video(n.url.clone(), None, Vec::new(), None);
+            return CaptureInfo {
+                id: v.id,
+                source,
+                kind: ItemKind::Video,
+                url: n.url,
+                ..Default::default()
+            };
+        }
+        // The server answered a typed or copied link with a web page (a video page
+        // outside the known sites, an embedded player): the quality picker reads it with
+        // yt-dlp instead of the file dialog failing on HTML. Browser downloads stay with
+        // the browser (it may still get the file with its own session).
+        if source != CaptureSource::Browser && probed_is_html_page(&probed) {
             let v = self.open_video(n.url.clone(), None, Vec::new(), None);
             return CaptureInfo {
                 id: v.id,
@@ -469,7 +513,7 @@ impl Core {
                 .as_ref()
                 .filter(|id| st.categories.iter().any(|c| c.id.as_str() == id.as_str()))
                 .cloned()
-                .unwrap_or_else(|| categories::classify(&st.categories, &file_name));
+                .unwrap_or_else(|| categories::classify_url(&st.categories, &file_name, &n.url));
             (category, explicit)
         };
         let save_dir_explicit = n.save_dir.is_some();
@@ -496,6 +540,7 @@ impl Core {
             probing: matches!(kind, ItemKind::Http | ItemKind::Ftp),
             probe_error: None,
             needs_auth: false,
+            redirected_to_video: None,
         };
         self.0.state.lock().captures.insert(
             info.id.clone(),
@@ -542,6 +587,30 @@ impl Core {
         result: std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>,
         settings: &Settings,
     ) {
+        // A probe that came back as a web page: the link is a page that may hold a video.
+        // Open the quality picker and tell the file dialog to close itself. Browser
+        // downloads are left alone (the browser may still get the file with its session).
+        let html_page = match &result {
+            Ok(p) => is_html_mime(p.mime.as_deref()),
+            Err(f) => f.is_web_page,
+        };
+        let from_browser = self
+            .0
+            .state
+            .lock()
+            .captures
+            .get(id)
+            .is_some_and(|p| p.info.source == CaptureSource::Browser);
+        if html_page && !from_browser {
+            let pending = self.0.state.lock().captures.remove(id);
+            let Some(p) = pending else { return };
+            let v = self.open_video(p.item.url, None, Vec::new(), None);
+            let mut info = p.info;
+            info.probing = false;
+            info.redirected_to_video = Some(v.id);
+            self.emit(CoreEvent::CaptureUpdated(info));
+            return;
+        }
         let info = {
             let mut st = self.0.state.lock();
             let categories_list = st.categories.clone();
@@ -667,7 +736,9 @@ impl Core {
             n.username = d.username;
             n.password = d.password;
         }
-        n.conflict = d.conflict.or(Some(ConflictAction::Rename));
+        // No dialog choice: the global setting decides at request time (Ask holds the
+        // item at start instead of silently renaming).
+        n.conflict = d.conflict;
         let mut items = self.add_items(vec![n], d.mode)?;
         let item = items.pop().ok_or_else(|| anyhow!("nothing added"))?;
         if let Some(final_url) = info.final_url {
@@ -755,7 +826,6 @@ impl Core {
                 category: Some(e.category.clone()),
                 referer: e.referer.clone().or(batch.page_url.clone()),
                 size: e.size,
-                conflict: Some(ConflictAction::Rename),
                 ..Default::default()
             })
             .collect();
@@ -1111,9 +1181,18 @@ impl Core {
         category: Option<String>,
         mode: StartMode,
     ) -> Result<DownloadItem> {
+        // No explicit category: guess from the name (a movie lands in Video, weights in
+        // AI models) instead of piling every torrent into Other.
         let category = category
             .filter(|c| self.0.state.lock().categories.iter().any(|k| &k.id == c))
-            .unwrap_or_else(|| "other".into());
+            .unwrap_or_else(|| {
+                let st = self.0.state.lock();
+                let url = match &source {
+                    prism_torrent::TorrentSource::Url(u) => u.clone(),
+                    prism_torrent::TorrentSource::File(_) => String::new(),
+                };
+                categories::classify_url(&st.categories, &name, &url)
+            });
         let url = match &source {
             prism_torrent::TorrentSource::Url(u) => u.clone(),
             prism_torrent::TorrentSource::File(_) => format!("torrent:{name}"),
@@ -1150,8 +1229,12 @@ impl Core {
                         let src = prism_torrent::TorrentSource::Url(link);
                         let added =
                             core.add_torrent(src, "magnet".into(), None, None, None, None, mode);
-                        if let Err(e) = added {
-                            tracing::error!("could not add the magnet link: {e:#}");
+                        match added {
+                            Ok(item) => core.emit(CoreEvent::Notify {
+                                title: "Download added".into(),
+                                body: item.file_name,
+                            }),
+                            Err(e) => tracing::error!("could not add the magnet link: {e:#}"),
                         }
                     }
                 }
@@ -1174,8 +1257,12 @@ impl Core {
                             .unwrap_or(&name)
                             .to_string();
                         let src = prism_torrent::TorrentSource::File(bytes);
-                        if let Err(e) = core.add_torrent(src, name, None, None, None, None, mode) {
-                            tracing::error!("could not add the torrent: {e:#}");
+                        match core.add_torrent(src, name, None, None, None, None, mode) {
+                            Ok(item) => core.emit(CoreEvent::Notify {
+                                title: "Download added".into(),
+                                body: item.file_name,
+                            }),
+                            Err(e) => tracing::error!("could not add the torrent: {e:#}"),
                         }
                     }
                 },
@@ -1190,12 +1277,16 @@ impl Core {
                             core.capture_probed(n, source, None, None);
                         }
                         Some(mode) => {
-                            let n = NewItem {
-                                conflict: Some(ConflictAction::Rename),
-                                ..n
-                            };
-                            if let Err(e) = core.add_items(vec![n], mode) {
-                                tracing::error!("could not add the download: {e:#}");
+                            match core.add_items(vec![n], mode) {
+                                Ok(items) => {
+                                    if let Some(first) = items.first() {
+                                        core.emit(CoreEvent::Notify {
+                                            title: "Download added".into(),
+                                            body: first.file_name.clone(),
+                                        });
+                                    }
+                                }
+                                Err(e) => tracing::error!("could not add the download: {e:#}"),
                             }
                         }
                     }
@@ -1349,6 +1440,18 @@ impl Core {
                     ..Default::default()
                 };
                 let settings = self.settings();
+                // A model repo page (not a file): the AI-models sheet opens with it, whatever
+                // the dialog setting (files must be picked there).
+                if n.kind.is_none() && is_get(&n) {
+                    let server = crate::huggingface::endpoint(&settings.hugging_face);
+                    if let Some(crate::huggingface::Link::Repo(_)) =
+                        crate::huggingface::parse(&n.url, &server)
+                    {
+                        let info =
+                            self.capture_probed(n, CaptureSource::Browser, None, None);
+                        return serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id});
+                    }
+                }
                 // Sites behind a bot check (Cloudflare's "Just a moment...", e.g. softpedia.com)
                 // answer xr11 with a page only the browser gets past. Try the link first, briefly
                 // so the browser's download isn't held up, and leave such downloads to the browser.
@@ -1385,14 +1488,15 @@ impl Core {
                     } else {
                         StartMode::Later
                     };
-                    match self.add_items(
-                        vec![NewItem {
-                            conflict: Some(ConflictAction::Rename),
-                            ..n
-                        }],
-                        mode,
-                    ) {
+                    match self.add_items(vec![n], mode) {
                         Ok(items) => {
+                            // No dialog in quiet mode: a notification is the only feedback.
+                            if let Some(first) = items.first() {
+                                self.emit(CoreEvent::Notify {
+                                    title: "Download added".into(),
+                                    body: first.file_name.clone(),
+                                });
+                            }
                             serde_json::json!({"ok": true, "accepted": true, "downloadId": items.first().map(|i| i.id.clone())})
                         }
                         Err(e) => fail("app_error", e.to_string()),
@@ -1572,6 +1676,12 @@ impl Core {
                     };
                     return match self.add_items(vec![n], mode) {
                         Ok(items) => {
+                            if let Some(first) = items.first() {
+                                self.emit(CoreEvent::Notify {
+                                    title: "Download added".into(),
+                                    body: first.file_name.clone(),
+                                });
+                            }
                             serde_json::json!({"ok": true, "accepted": true, "downloadId": items.first().map(|i| i.id.clone())})
                         }
                         Err(e) => fail("app_error", e.to_string()),
@@ -1636,7 +1746,6 @@ impl Core {
                                 .map(String::from),
                             ..Default::default()
                         }),
-                        conflict: Some(ConflictAction::Rename),
                         // A quality from the probeStream list instead of the best one. The
                         // request is built when the item is added, after the dialog's name,
                         // folder and overwrite choice.
@@ -1666,6 +1775,12 @@ impl Core {
                         };
                         match self.add_items(vec![n], mode) {
                             Ok(items) => {
+                                if let Some(first) = items.first() {
+                                    self.emit(CoreEvent::Notify {
+                                        title: "Download added".into(),
+                                        body: first.file_name.clone(),
+                                    });
+                                }
                                 serde_json::json!({"ok": true, "accepted": true, "downloadId": items.first().map(|i| i.id.clone())})
                             }
                             Err(e) => fail("app_error", e.to_string()),
@@ -1723,6 +1838,9 @@ const VIDEO_SITES: &[&str] = &[
     "vkvideo.ru",
     "ok.ru",
     "linkedin.com",
+    "snapchat.com",
+    "hotstar.com",
+    "jiohotstar.com",
 ];
 
 /// Pages of sites whose yt-dlp extractor only reads single posts (LinkedIn, Instagram): a
@@ -1842,6 +1960,51 @@ pub(crate) fn version_older(a: &str, b: &str) -> bool {
     a < b
 }
 
+/// `https://github.com/<owner>/<repo>/blob/<ref>/<path>` → the raw file on
+/// `raw.githubusercontent.com` (pastes of file pages download the file, not the HTML).
+fn github_raw_url(url: &str) -> Option<String> {
+    let u = url::Url::parse(url.trim()).ok()?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = u.host_str()?.to_ascii_lowercase();
+    if host != "github.com" && host != "www.github.com" {
+        return None;
+    }
+    let mut segs = u.path_segments()?;
+    let owner = segs.next()?;
+    let repo = segs.next()?;
+    if segs.next()? != "blob" {
+        return None;
+    }
+    let rest: Vec<&str> = segs.collect();
+    if rest.len() < 2 || owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "https://raw.githubusercontent.com/{owner}/{repo}/{}",
+        rest.join("/")
+    ))
+}
+
+fn is_html_mime(mime: Option<&str>) -> bool {
+    mime.is_some_and(|m| {
+        let m = m.to_ascii_lowercase();
+        m.starts_with("text/html") || m.contains("xhtml")
+    })
+}
+
+/// Did the link's probe come back as a web page (HTML body, or the engine's WebPage error)?
+fn probed_is_html_page(
+    probed: &Option<std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>>,
+) -> bool {
+    match probed {
+        Some(Ok(p)) => is_html_mime(p.mime.as_deref()),
+        Some(Err(f)) => f.is_web_page,
+        None => false,
+    }
+}
+
 /// Is this a page on a known video site (as opposed to a direct media file)?
 pub(crate) fn is_video_page(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url) else {
@@ -1952,9 +2115,37 @@ mod tests {
         assert!(is_video_page(
             "https://www.linkedin.com/feed/update/urn:li:activity:7151241570371948544/"
         ));
+        assert!(is_video_page(
+            "https://www.snapchat.com/@mrbeast/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYbHZzZmtrYm1jAZhMOQmTAZhMOQfqAAAAAQ"
+        ));
+        assert!(is_video_page(
+            "https://www.hotstar.com/in/movies/hridayam/1260083403/"
+        ));
+        assert!(is_video_page("https://www.jiohotstar.com/movies/hridayam/1260083403"));
         assert!(!is_video_page("https://example.com/video.mp4"));
         assert!(!is_video_page("https://cdn.vimeo.com/file.mp4"));
         assert!(!is_video_page("https://notyoutube.com/watch"));
+    }
+
+    #[test]
+    fn github_file_pages_rewrite_to_raw() {
+        use super::github_raw_url;
+        assert_eq!(
+            github_raw_url("https://github.com/owner/repo/blob/main/model.gguf").as_deref(),
+            Some("https://raw.githubusercontent.com/owner/repo/main/model.gguf")
+        );
+        assert_eq!(
+            github_raw_url("https://github.com/owner/repo/blob/v1.0/sub/dir/a.bin").as_deref(),
+            Some("https://raw.githubusercontent.com/owner/repo/v1.0/sub/dir/a.bin")
+        );
+        assert_eq!(
+            github_raw_url("https://github.com/owner/repo/tree/main/sub"),
+            None
+        );
+        assert_eq!(
+            github_raw_url("https://example.com/owner/repo/blob/main/a.bin"),
+            None
+        );
     }
 }
 

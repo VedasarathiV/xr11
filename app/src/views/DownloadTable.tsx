@@ -105,7 +105,7 @@ export function DownloadTable() {
           if (e.target === e.currentTarget) useApp.getState().select([]);
         }}
       >
-        <Header cols={cols} />
+        <Header cols={cols} ids={ids} selected={selected} />
         <div className="table__inner" style={{ height: virt.getTotalSize() }}>
           {virt.getVirtualItems().map((v) => {
             const id = ids[v.index];
@@ -131,8 +131,10 @@ export function DownloadTable() {
   );
 }
 
-function Header({ cols }: { cols: ColumnDef[] }) {
+function Header({ cols, ids, selected }: { cols: ColumnDef[]; ids: string[]; selected: Set<string> }) {
   const sort = useApp((s) => s.sort);
+  const all = ids.length > 0 && ids.every((id) => selected.has(id));
+  const some = !all && ids.some((id) => selected.has(id));
   const startResize = (e: React.PointerEvent, col: ColumnDef) => {
     e.preventDefault();
     e.stopPropagation();
@@ -153,7 +155,11 @@ function Header({ cols }: { cols: ColumnDef[] }) {
   };
   return (
     <div className="thead cols" role="row">
-      <div role="columnheader" aria-label={t("Selection")} />
+      <div role="columnheader" aria-label={t("Selection")}>
+        {ids.length > 0 && (
+          <Checkbox checked={all} indeterminate={some} label={t("Select all")} onChange={() => useApp.getState().select(all ? [] : [...ids])} />
+        )}
+      </div>
       {cols.map((c) => {
         const active = c.sort && sort.key === c.sort;
         return (
@@ -190,7 +196,12 @@ interface RowProps {
 const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, onMouseDown, onContextMenu }: RowProps) {
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
-  const categories = useApp((s) => s.categories);
+  // The row's own category name only (not the whole array): category edits elsewhere
+  // don't re-render every row.
+  const categoryName = useApp((s) => {
+    const it = s.items[id];
+    return it ? (s.categories.find((c) => c.id === it.category)?.name ?? "") : "";
+  });
   if (!item) return null;
   const sv = statusView(item, progress);
   const p = progressOf(item, progress);
@@ -210,7 +221,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
               <div className="name__t" title={item.fileName}>
                 {item.fileName}
               </div>
-              {!compact && <div className="name__m">{metaLine(item, categories)}</div>}
+              {!compact && <div className="name__m">{metaLine(item, categoryName)}</div>}
             </div>
           </div>
         );
@@ -279,7 +290,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       case "category":
         return (
           <div className="muted ellipsis" key="category">
-            {categories.find((x) => x.id === item.category)?.name ?? item.category}
+            {categoryName || item.category}
           </div>
         );
       case "description":

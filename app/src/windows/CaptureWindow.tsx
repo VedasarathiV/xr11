@@ -9,7 +9,7 @@ import { Icon } from "../design/icons";
 import { api, onCoreEvent } from "../lib/api";
 import { formatBytes, hostOf } from "../lib/format";
 import { t } from "../lib/i18n";
-import { folderFor } from "../lib/paths";
+import { folderForAsync } from "../lib/paths";
 import { categoryIcon, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import type { CaptureInfo, StartMode } from "../lib/types";
@@ -51,7 +51,13 @@ export default function CaptureWindow({ id }: { id: string }) {
     void api.getCapture(id).then((c) => (c ? apply(c) : setMissing(true)), () => setMissing(true));
     let off: (() => void) | undefined;
     void onCoreEvent((e) => {
-      if (e.type === "captureUpdated" && e.payload.id === id) apply(e.payload);
+      if (e.type !== "captureUpdated" || e.payload.id !== id) return;
+      // The probe came back as a web page: the video picker has the link, close.
+      if (e.payload.redirectedToVideo) {
+        close();
+        return;
+      }
+      apply(e.payload);
     }).then((u) => (off = u));
     return () => off?.();
   }, [id]);
@@ -229,7 +235,7 @@ export default function CaptureWindow({ id }: { id: string }) {
               onChange={(v) => {
                 touched.current.category = true;
                 setCategory(v);
-                if (!touched.current.dir) setDir(folderFor(v, dir));
+                if (!touched.current.dir) void folderForAsync(v, dir).then(setDir);
               }}
               options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))}
             />

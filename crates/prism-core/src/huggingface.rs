@@ -817,7 +817,7 @@ impl Core {
         Context {
             endpoint: endpoint(s),
             token: token(s).map(|(_, source)| source),
-            folder: models_folder(&settings).to_string_lossy().into_owned(),
+            folder: models_folder(self).to_string_lossy().into_owned(),
             lm_studio: lm_studio_folder().map(|p| p.to_string_lossy().into_owned()),
         }
     }
@@ -845,7 +845,7 @@ impl Core {
             info.id
         };
         // `<models>/<owner>/<name>`, with the system's own separators.
-        let mut folder = models_folder(&settings);
+        let mut folder = models_folder(self);
         if repo.kind == RepoKind::Dataset {
             folder.push("datasets");
         }
@@ -968,7 +968,20 @@ impl Core {
         };
         let mut present = Present::default();
         for f in files {
-            if listed_urls.contains(&file_url(&server, kind, id, sha, &f.path)) {
+            // Match by path (not the full URL): switching the endpoint/mirror must
+            // not hide files that are already queued.
+            let full = file_url(&server, kind, id, sha, &f.path);
+            let path_suffix = full
+                .split_once("://")
+                .and_then(|(_, rest)| rest.find('/').map(|i| &rest[i..]))
+                .unwrap_or_default();
+            if !path_suffix.is_empty()
+                && listed_urls.iter().any(|u| {
+                    u.split_once("://")
+                        .and_then(|(_, rest)| rest.find('/').map(|i| &rest[i..]))
+                        .is_some_and(|s| s == path_suffix)
+                })
+            {
                 present.listed.push(f.path.clone());
             } else if local_path(folder, &f.path)
                 .and_then(|p| std::fs::metadata(p).ok())
@@ -1057,13 +1070,20 @@ impl Core {
 }
 
 /// `<setting>`, or `Models` in the download folder.
-fn models_folder(settings: &Settings) -> PathBuf {
+fn models_folder(core: &Core) -> PathBuf {
+    let settings = core.settings();
     let s = settings.hugging_face.folder.trim();
-    if s.is_empty() {
-        settings.downloads.default_dir.join("Models")
-    } else {
-        PathBuf::from(s)
+    if !s.is_empty() {
+        return PathBuf::from(s);
     }
+    // One home for every model file: the AI-models category folder (explicit folder
+    // choices included), not a second `Models` tree beside `AI models`.
+    let st = core.0.state.lock();
+    let cat = st
+        .categories
+        .iter()
+        .find(|c| c.id == crate::categories::MODELS);
+    crate::categories::save_dir_for(cat, &settings.downloads.default_dir, true)
 }
 
 /// LM Studio's models folder (`~/.lmstudio/models`), when it exists.

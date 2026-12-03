@@ -4,6 +4,7 @@
 /app/src-tauri/gen
 /app/src-tauri/target
 /extension/build
+/extension/e2e/artifacts
 /packaging/out
 *.prismpart
 .DS_Store

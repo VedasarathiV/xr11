@@ -23,7 +23,9 @@ pub mod scheduler;
 pub mod settings;
 mod zipdir;
 
-/// User agent used when neither the browser nor the user supplied one.
-pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+/// User agent used when neither the browser nor the user supplied one. Honest on purpose:
+/// a browser UA over a non-browser TLS handshake reads as a lying bot to Cloudflare and gets
+/// challenged, while plain clients pass.
+pub const DEFAULT_USER_AGENT: &str = concat!("xr11/", env!("CARGO_PKG_VERSION"));
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

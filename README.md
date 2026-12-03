@@ -25,6 +25,21 @@ The app uses a graphite interface with a system-blue accent and native macOS win
 
 Free, open source, no ads, no accounts, no telemetry.
 
+## ⬇️ Download
+
+Grab the latest Windows `.exe`/`.msi`, macOS `.app`/`.dmg` or Linux packages plus the
+browser extension from [**GitHub Releases**](../../releases). Windows users: run the
+installer, then open *Settings → Browser integration → Repair* inside the app to load the
+extension. Auto-updates arrive through the app's own updater.
+
+## 🖼️ Screenshots
+
+<p float="left">
+  <img src="docs/screenshots/download-file-dialog.png" width="380" alt="Download File dialog">
+  <img src="docs/screenshots/video-dialog.png" width="380" alt="Video quality picker">
+  <img src="docs/screenshots/mini-window.png" width="240" alt="Mini progress window">
+</p>
+
 ## ✨ What's new in 2.0
 
 The xr11 edition brings a clean typographic mark, a restrained macOS-inspired graphite and blue theme, and native macOS window chrome. The main download list, browser capture, media downloads, torrents, queues, schedules and library insights remain central to the app.
@@ -93,6 +108,11 @@ cd app && npm run typecheck && npm test && npm run build
 
 Deep dive: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 🤝 Contributing
+
+Issues and pull requests are welcome — beginners included. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) first (setup, checks, and style), then open an issue or
+a draft PR. Release process: [release/README.txt](release/README.txt) (maintainers).
 
 ## 📄 License
 

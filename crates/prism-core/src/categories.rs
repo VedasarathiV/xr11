@@ -4,6 +4,7 @@ use crate::model::Category;
 use std::path::{Path, PathBuf};
 
 pub const OTHER: &str = "other";
+pub const MODELS: &str = "models";
 
 /// `(id, display name, icon, extensions)` of the built-in categories, in sidebar order.
 const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
@@ -78,6 +79,11 @@ const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
             "tflite",
             "model",
             "weights",
+            "h5",
+            "msgpack",
+            "ot",
+            "pb",
+            "mlmodel",
         ],
     ),
 ];
@@ -121,6 +127,35 @@ pub fn extension_of(file_name: &str) -> Option<String> {
         .filter(|e| !e.is_empty())
 }
 
+/// Hosts whose `.bin` files are model weights, not programs.
+const MODEL_HOSTS: &[&str] = &[
+    "huggingface.co",
+    "cdn-lfs.huggingface.co",
+    "hf-mirror.com",
+    "cdn-lfs.hf-mirror.com",
+    "modelscope.cn",
+    "kaggle.com",
+    "raw.githubusercontent.com",
+];
+
+fn looks_like_weights(file_name: &str, url: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    if ["pytorch", "weight", "model", "ckpt", "checkpoint", "shard", "rank"]
+        .iter()
+        .any(|w| name.contains(w))
+    {
+        return true;
+    }
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| {
+            MODEL_HOSTS
+                .iter()
+                .any(|s| h == *s || h.ends_with(&format!(".{s}")))
+        })
+}
+
 /// Pick the category for a file. Custom categories win over built-ins so users can
 /// override (e.g. a "Linux ISOs" category claiming `iso`).
 pub fn classify(categories: &[Category], file_name: &str) -> String {
@@ -137,7 +172,20 @@ pub fn classify(categories: &[Category], file_name: &str) -> String {
         .unwrap_or_else(|| OTHER.into())
 }
 
-/// Folder where a category's files are saved.
+/// [`classify`], but a `.bin` that looks like model weights (PyTorch names, model hosts)
+/// goes to AI models instead of Programs.
+pub fn classify_url(categories: &[Category], file_name: &str, url: &str) -> String {
+    if extension_of(file_name).as_deref() == Some("bin")
+        && looks_like_weights(file_name, url)
+        && categories.iter().any(|c| c.id == MODELS)
+    {
+        return MODELS.into();
+    }
+    classify(categories, file_name)
+}
+
+/// Folder where a category's files are saved. Every category (including Other) gets its
+/// own subfolder, so the root only ever holds category folders — never loose files.
 pub fn save_dir_for(
     category: Option<&Category>,
     default_dir: &Path,
@@ -146,10 +194,40 @@ pub fn save_dir_for(
     match category {
         Some(c) => match &c.save_dir {
             Some(dir) => dir.clone(),
-            None if use_category_folders && c.id != OTHER => default_dir.join(&c.name),
+            None if use_category_folders => default_dir.join(folder_name(c)),
             None => default_dir.to_path_buf(),
         },
         None => default_dir.to_path_buf(),
+    }
+}
+
+/// A category's folder name: its display name, sanitized so it is always a single safe
+/// path segment (no separators, reserved names or trailing dots).
+pub fn folder_name(c: &Category) -> String {
+    let clean: String = c
+        .name
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0')
+                || ch.is_control()
+            {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_matches('.').trim();
+    let clean = if clean.is_empty() { &c.id } else { clean };
+    // Windows refuses these as folder names.
+    const RESERVED: &[&str] = &[
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    if RESERVED.contains(&clean.to_ascii_lowercase().as_str()) {
+        format!("{clean}_files")
+    } else {
+        clean.to_string()
     }
 }
 
@@ -177,6 +255,29 @@ mod tests {
     }
 
     #[test]
+    fn weights_bin_goes_to_models() {
+        let cats = builtin_categories();
+        assert_eq!(
+            classify_url(&cats, "pytorch_model.bin", "https://example.com/pytorch_model.bin"),
+            "models"
+        );
+        assert_eq!(
+            classify_url(
+                &cats,
+                "00001.bin",
+                "https://huggingface.co/org/model/resolve/main/00001.bin"
+            ),
+            "models"
+        );
+        assert_eq!(
+            classify_url(&cats, "firmware.bin", "https://example.com/fw/firmware.bin"),
+            "programs"
+        );
+        assert_eq!(classify_url(&cats, "model.h5", "https://example.com/m.h5"), "models");
+        assert_eq!(classify_url(&cats, "net.pb", "https://example.com/n.pb"), "models");
+    }
+
+    #[test]
     fn save_dirs() {
         let cats = builtin_categories();
         let root = Path::new("/dl");
@@ -185,7 +286,24 @@ mod tests {
             Path::new("/dl/Video")
         );
         let other = cats.iter().find(|c| c.id == OTHER).unwrap();
-        assert_eq!(save_dir_for(Some(other), root, true), Path::new("/dl"));
+        assert_eq!(
+            save_dir_for(Some(other), root, true),
+            Path::new("/dl/Other")
+        );
         assert_eq!(save_dir_for(cats.first(), root, false), Path::new("/dl"));
+        assert_eq!(save_dir_for(None, root, true), Path::new("/dl"));
+        // Folder names are single safe segments, never raw display text.
+        let tricky = Category {
+            id: "x".into(),
+            name: "../con".into(),
+            ..Default::default()
+        };
+        assert_eq!(folder_name(&tricky), "_con");
+        let reserved = Category {
+            id: "y".into(),
+            name: "CON".into(),
+            ..Default::default()
+        };
+        assert_eq!(folder_name(&reserved), "CON_files");
     }
 }

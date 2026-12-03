@@ -1378,7 +1378,7 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
     let folder = PathBuf::from(&repo.folder);
     assert_eq!(
         folder,
-        tmp.path().join("dl").join("Models").join("owner/tiny-GGUF")
+        tmp.path().join("dl").join("AI models").join("owner/tiny-GGUF")
     );
 
     let wanted: Vec<_> = repo

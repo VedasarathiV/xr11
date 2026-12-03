@@ -1,6 +1,7 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Field, ListField, NumberField, Segmented, Stepper, Switch, TextField } from "../../components/Controls";
-import { ProgressBar } from "../../components/Visuals";
+import { FileTile, ProgressBar } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { api, onCoreEvent } from "../../lib/api";
 import { fileExtension, formatBytes, hostOf } from "../../lib/format";
@@ -311,6 +312,14 @@ function Results({ projectId, files }: { projectId: string; files: FoundFile[] }
     return (type === "all" || p === type) && (!q || f.fileName.toLowerCase().includes(q.toLowerCase()) || f.url.toLowerCase().includes(q.toLowerCase()));
   });
   const sel = files.filter((f) => checked.has(f.url));
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virt = useVirtualizer({
+    count: shown.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 44,
+    overscan: 8,
+    getItemKey: (i) => shown[i]?.url ?? i,
+  });
   const allShown = shown.length > 0 && shown.every((f) => checked.has(f.url));
   const toggleAll = () => {
     const n = new Set(checked);
@@ -351,38 +360,34 @@ function Results({ projectId, files }: { projectId: string; files: FoundFile[] }
           <span className="r">{t("Depth")}</span>
           <span className="r">{t("Size")}</span>
         </div>
-        <div className="gtable__rows">
-          {shown.map((f) => {
-            const isImg = PRESETS[0].exts.includes(fileExtension(f.fileName));
-            const v = fileVisual({ fileName: f.fileName, kind: "http", category: "" });
-            return (
-              <div
-                key={f.url}
-                className="grow2"
-                onClick={() => {
-                  const n = new Set(checked);
-                  if (n.has(f.url)) n.delete(f.url);
-                  else n.add(f.url);
-                  setChecked(n);
-                }}
-              >
-                <Checkbox checked={checked.has(f.url)} label={t("Select {name}", { name: f.fileName })} onChange={() => undefined} />
-                {isImg ? (
-                  <img className="ph" src={f.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
-                ) : (
-                  <span className="file-tile" style={{ ["--tint" as string]: `var(${v.tint})` }}>
-                    <Icon name={v.icon} size={16} />
+        <div className="gtable__rows" ref={scrollRef}>
+          <div style={{ height: virt.getTotalSize(), position: "relative" }}>
+            {virt.getVirtualItems().map((v) => {
+              const f = shown[v.index];
+              return (
+                <div
+                  key={f.url}
+                  className="grow2"
+                  style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }}
+                  onClick={() => {
+                    const n = new Set(checked);
+                    if (n.has(f.url)) n.delete(f.url);
+                    else n.add(f.url);
+                    setChecked(n);
+                  }}
+                >
+                  <Checkbox checked={checked.has(f.url)} label={t("Select {name}", { name: f.fileName })} onChange={() => undefined} />
+                  <FileTile item={{ fileName: f.fileName, kind: "http", category: "", media: null }} size={26} />
+                  <span className="nm">
+                    <b>{f.fileName}</b>
+                    <small>{f.referer}</small>
                   </span>
-                )}
-                <span className="nm">
-                  <b>{f.fileName}</b>
-                  <small>{f.referer}</small>
-                </span>
-                <span className="r dim tnum">{f.depth}</span>
-                <span className="r tnum">{formatBytes(f.size)}</span>
-              </div>
-            );
-          })}
+                  <span className="r dim tnum">{f.depth}</span>
+                  <span className="r tnum">{formatBytes(f.size)}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
       <div className="results__foot">

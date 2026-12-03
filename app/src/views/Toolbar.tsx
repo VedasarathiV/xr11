@@ -45,6 +45,7 @@ export function Toolbar() {
       <span className="tb-sep" />
       <IconButton icon="grabber" label={t("Site grabber")} onClick={() => ui().openSheet({ kind: "grabber" })} />
       <IconButton icon="batch" label={t("Batch download")} onClick={() => ui().openDialog({ kind: "batch" })} />
+      <IconButton icon="convert" label={t("Tools")} onClick={actions.openTools} />
       <IconButton
         icon="speed-limiter"
         label={limiter ? t("Speed limiter on · {limit}", { limit: `${formatBytes(limit)}/s` }) : t("Speed limiter off")}

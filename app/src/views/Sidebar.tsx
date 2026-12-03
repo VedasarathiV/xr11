@@ -206,7 +206,7 @@ function SpeedCard() {
   const [samples, setSamples] = useState<number[]>([]);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
-  const active = useApp((s) => Object.values(s.progress).filter((p) => p.speed > 0).length);
+  const active = useApp((s) => s.aggregate.active);
   const [peak, setPeak] = useState(0);
 
   useEffect(() => {

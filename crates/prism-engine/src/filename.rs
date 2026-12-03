@@ -248,8 +248,25 @@ fn truncate_keep_extension(s: &str, max: usize) -> String {
     format!("{}{}", stem[..cut].trim_end_matches(['.', ' ']), ext)
 }
 
+/// Compound suffixes that stay together: `a.tar.gz` → `a (2).tar.gz`, not `a.tar (2).gz`.
+const COMPOUND_SUFFIXES: &[&str] = &[
+    ".tar.gz",
+    ".tar.bz2",
+    ".tar.xz",
+    ".tar.zst",
+    ".tar.lzma",
+    ".tar.lz",
+];
+
 /// `name (n).ext` for `n >= 1`.
 pub fn numbered_name(name: &str, n: u32) -> String {
+    let lower = name.to_ascii_lowercase();
+    for suffix in COMPOUND_SUFFIXES {
+        if lower.ends_with(suffix) && name.len() > suffix.len() {
+            let cut = name.len() - suffix.len();
+            return format!("{} ({n}){}", &name[..cut], &name[cut..]);
+        }
+    }
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -390,7 +407,9 @@ mod tests {
 
     #[test]
     fn numbering_and_unique_paths() {
-        assert_eq!(numbered_name("a.tar.gz", 2), "a.tar (2).gz");
+        assert_eq!(numbered_name("a.tar.gz", 2), "a (2).tar.gz");
+        assert_eq!(numbered_name("a.TAR.BZ2", 1), "a (1).TAR.BZ2");
+        assert_eq!(numbered_name("a.mp4", 3), "a (3).mp4");
         assert_eq!(numbered_name("noext", 1), "noext (1)");
         let dir = tempfile::tempdir().unwrap();
         let p = unique_path(dir.path(), "f.bin", ".prismpart", false).unwrap();

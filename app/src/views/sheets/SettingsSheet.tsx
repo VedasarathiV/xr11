@@ -247,8 +247,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 <Icon name="folder-open" size={15} /> {t("Change…")}
               </button>
             </Row>
-            <Toggle title={t("Sort into category folders")} hint={t("Video → Downloads\\Video, Programs → Downloads\\Programs …")} value={s.downloads.useCategoryFolders} onChange={(v) => save({ downloads: { useCategoryFolders: v } })} />
-            <Row title={t("When the file already exists")}>
+            <Toggle title={t("Sort into category folders")} hint={t("Video → Video/, Music → Music/, everything else → Other/ …")} value={s.downloads.useCategoryFolders} onChange={(v) => save({ downloads: { useCategoryFolders: v } })} />
+            <Row title={t("When the file already exists")} hint={t("“Ask me” pauses the download and notifies you; resume keeps both.")}>
               <Select
                 label={t("When the file already exists")}
                 value={s.downloads.conflict}

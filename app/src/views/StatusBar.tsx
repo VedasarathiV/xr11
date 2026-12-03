@@ -10,7 +10,7 @@ import { useUi } from "../lib/ui";
 
 /** Glass status bar overlaying the bottom of the list. */
 export function StatusBar() {
-  const speed = useApp((s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0));
+  const speed = useApp((s) => s.aggregate.speed);
   const items = useApp((s) => s.items);
   const queues = useApp((s) => s.queues);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);

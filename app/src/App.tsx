@@ -21,6 +21,7 @@ const CompleteWindow = lazy(() => import("./windows/CompleteWindow"));
 const DetailsWindow = lazy(() => import("./windows/DetailsWindow"));
 const MiniWindow = lazy(() => import("./windows/MiniWindow"));
 const DropzoneWindow = lazy(() => import("./windows/DropzoneWindow"));
+const ToolsWindow = lazy(() => import("./windows/ToolsWindow"));
 
 function View({ route }: { route: Route }) {
   switch (route.name) {
@@ -46,6 +47,8 @@ function View({ route }: { route: Route }) {
       return <MiniWindow />;
     case "dropzone":
       return <DropzoneWindow />;
+    case "tools":
+      return <ToolsWindow />;
   }
 }
 
@@ -74,14 +77,35 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
-      {ready && (
+      {ready ? (
         <Suspense fallback={null}>
           <View key={lang} route={route} />
         </Suspense>
+      ) : (
+        route.name === "main" && <MainSkeleton />
       )}
       <TooltipHost />
       <MenuHost />
       <ToastHost />
     </MotionConfig>
+  );
+}
+
+/** Static first paint while bootstrap loads (no data needed). */
+function MainSkeleton() {
+  return (
+    <div className="skel" aria-hidden="true">
+      <div className="skel__side">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="skel__bar" style={{ height: 28 }} />
+        ))}
+      </div>
+      <div className="skel__main">
+        <div className="skel__bar" style={{ height: 36 }} />
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <div key={i} className="skel__bar" style={{ height: 52 }} />
+        ))}
+      </div>
+    </div>
   );
 }

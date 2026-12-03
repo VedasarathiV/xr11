@@ -155,10 +155,10 @@ export function categoryIcon(c: Pick<Category, "id" | "builtin">): IconName {
 }
 
 /** "host · category" meta line under a file name. */
-export function metaLine(item: DownloadItem, categories: Category[]): string {
+export function metaLine(item: DownloadItem, categoryName: string): string {
   const host = item.media?.site || hostOf(item.finalUrl || item.url) || (item.url.startsWith("magnet:") ? "BitTorrent" : "");
   const quality = item.media?.quality;
-  const cat = displayName(categories.find((c) => c.id === item.category)?.name ?? "");
+  const cat = displayName(categoryName);
   const part = item.media?.section ? t("Part {range}", { range: ltr(formatRange(item.media.section)) }) : null;
   return [host, quality || cat, part].filter(Boolean).join(" · ");
 }
@@ -175,6 +175,56 @@ export function looksLikeUrl(text: string): boolean {
 export function isTorrentLink(url: string): boolean {
   const u = url.trim().toLowerCase();
   return u.startsWith("magnet:?") || /\.torrent(?:[?#].*)?$/.test(u);
+}
+
+/** Keep equal to `VIDEO_SITES` in prism-core `manager/capture.rs` (and the extension's `DEFAULT_VIDEO_SITES`). */
+const VIDEO_SITES = [
+  "youtube.com",
+  "youtu.be",
+  "youtube-nocookie.com",
+  "vimeo.com",
+  "twitch.tv",
+  "x.com",
+  "twitter.com",
+  "instagram.com",
+  "tiktok.com",
+  "facebook.com",
+  "fb.watch",
+  "reddit.com",
+  "dailymotion.com",
+  "soundcloud.com",
+  "bilibili.com",
+  "rumble.com",
+  "streamable.com",
+  "bandcamp.com",
+  "ted.com",
+  "nicovideo.jp",
+  "odysee.com",
+  "vk.com",
+  "vk.ru",
+  "vkvideo.ru",
+  "ok.ru",
+  "linkedin.com",
+  "snapchat.com",
+  "hotstar.com",
+  "jiohotstar.com",
+];
+
+/** A page on a known video site (not a direct file): the quality picker opens for it. Mirrors core `is_video_page`. */
+export function looksLikeVideoPage(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const host = u.hostname.replace(/^(www\.|m\.)+/, "");
+  if (!VIDEO_SITES.some((s) => host === s || host.endsWith(`.${s}`))) return false;
+  const last = u.pathname.split("/").pop() ?? "";
+  const dot = last.lastIndexOf(".");
+  const ext = dot >= 0 ? last.slice(dot + 1) : "";
+  return !(ext && ext.length <= 4 && ext !== "html" && ext !== "php");
 }
 
 /** Extract URLs from dropped/pasted text (uri-list or plain text). */

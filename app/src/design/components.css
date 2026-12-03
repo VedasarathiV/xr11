@@ -96,6 +96,7 @@
 
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1_5); min-width: 0; }
 .field__label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-secondary); }
+.field__label--split { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .field__hint { font-size: var(--text-xs); color: var(--text-tertiary); }
 
 .kbd {

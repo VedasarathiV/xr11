@@ -48,6 +48,7 @@ export type InternalMessage =
   | { kind: 'bypass'; url?: string; ts: number }
   | { kind: 'videoOptions'; pageUrl: string; title: string; sources?: ElementSource[]; postUrl?: string }
   | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption }
+  | { kind: 'pageVideo'; tabId: number }
   | { kind: 'scanMediaProtection'; tabId: number }
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }

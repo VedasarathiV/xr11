@@ -326,7 +326,7 @@ fn parse_checksum(s: &str) -> Option<ExpectedChecksum> {
 }
 
 /// Serialized `DownloadRequest` for a new item (destination is filled in at start).
-pub(crate) fn request_json(n: &NewItem, _settings: &Settings) -> serde_json::Value {
+pub(crate) fn request_json(n: &NewItem, settings: &Settings) -> serde_json::Value {
     let Ok(url) = Url::parse(n.url.trim()) else {
         return serde_json::json!({"url": n.url});
     };
@@ -374,7 +374,10 @@ pub(crate) fn request_json(n: &NewItem, _settings: &Settings) -> serde_json::Val
         });
     }
     req.destination.file_name = n.file_name.clone();
-    req.destination.conflict = match n.conflict {
+    // No per-download choice: the global "when the file already exists" setting decides
+    // (Ask is enforced at start time; here it backstops to Rename like the engine race).
+    let effective = n.conflict.or(Some(settings.downloads.conflict));
+    req.destination.conflict = match effective {
         Some(ConflictAction::Overwrite) => ConflictPolicy::Overwrite,
         _ => ConflictPolicy::Rename,
     };
@@ -459,6 +462,9 @@ pub(crate) struct ProbeFailure {
     pub needs_auth: bool,
     /// The site lets only a browser download it (a bot check, or a web page instead of the file).
     pub browser_only: bool,
+    /// The server sent a plain web page (not a bot check): it may hold a video, so the
+    /// capture can offer the quality picker instead of leaving the link to the browser.
+    pub is_web_page: bool,
 }
 
 /// The request a capture's link is tried with (and its "What's inside" read): the link's own
@@ -481,6 +487,7 @@ pub(crate) async fn probe(
         message: "Invalid address".into(),
         needs_auth: false,
         browser_only: false,
+        is_web_page: false,
     })?;
     req.expect_file = n
         .file_name
@@ -504,12 +511,14 @@ pub(crate) async fn probe(
                     | EngineError::WebPage
                     | EngineError::Http { status: 403 }
             ),
+            is_web_page: matches!(e, EngineError::WebPage),
             message: e.user_message(),
         }),
         Err(_) => Err(ProbeFailure {
             message: "The server did not answer in time".into(),
             needs_auth: false,
             browser_only: false,
+            is_web_page: false,
         }),
     }
 }
@@ -867,7 +876,7 @@ impl VideoJob {
 
         // Tools first (downloads yt-dlp/deno on first use).
         self.set(|s| s.detail = Some("Preparing yt-dlp".into()));
-        prepare_video_tools(core)
+        prepare_video_tools(core, &page_url)
             .await
             .context("installing yt-dlp")?;
         if self.cancel.is_cancelled() {
@@ -900,19 +909,46 @@ impl VideoJob {
         {
             return Err(anyhow!("The chosen part starts after the end of the video"));
         }
-        let stored_choice: Option<Choice> = spec
-            .get("choice")
-            .cloned()
-            .and_then(|v| serde_json::from_value(v).ok());
-        let choice = pick_choice(&info.choices, stored_choice.as_ref(), &settings)
-            .ok_or_else(|| anyhow!("No downloadable format (DRM-protected or unsupported)"))?;
+        let stored_choice: Option<Choice> = spec.get("choice").cloned().and_then(|v| {
+            serde_json::from_value(v.clone()).ok().or_else(|| {
+                // An id-only choice (stale probe cache): keep the id so an exact
+                // rematch still works, and an unknown one fails loudly below.
+                v.get("id").and_then(|id| id.as_str()).map(|id| Choice {
+                    id: id.to_string(),
+                    ..Default::default()
+                })
+            })
+        });
+        let choice = pick_choice(&info.choices, stored_choice.as_ref(), &settings).ok_or_else(|| {
+            anyhow!("No downloadable format (DRM-protected, unsupported, or the picked quality is gone — pick it again)")
+        })?;
 
-        let plan = if settings.video.accelerate {
+        let mut plan = if settings.video.accelerate {
             video.plan(&info, &choice, &opts, &ctx)
         } else {
             Plan::YtDlp(video.plan_ytdlp_forced(&info, &choice, &opts, &ctx))
         };
-        match plan {
+        // Same-titled re-downloads must not silently replace each other: claim a unique
+        // output name up front (an explicit overwrite choice keeps the plain name).
+        let overwrite = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("destination"))
+            .and_then(|d| d.get("conflict"))
+            .and_then(|c| c.as_str())
+            == Some("overwrite");
+        if !overwrite {
+            match &mut plan {
+                Plan::Accelerated(p) => {
+                    p.post.output_path = claim_unique_output(&p.post.output_path);
+                }
+                Plan::YtDlp(job) => {
+                    let expected = prism_video::plan::output_path(&info, &choice, &opts);
+                    claim_ytdlp_name(job, &claim_unique_output(&expected));
+                }
+            }
+        }
+        let done = match plan {
             Plan::Accelerated(plan) => match self.run_accelerated(core, item, plan).await {
                 Ok(done) => Ok(done),
                 // Not enough room to put the video together: yt-dlp would download it all again
@@ -929,7 +965,10 @@ impl VideoJob {
                 Err(e) => Err(e),
             },
             Plan::YtDlp(job) => self.run_ytdlp(core, job).await,
-        }
+        }?;
+        // Safety net: the file must really be the picked quality — never silently lower.
+        verify_video_quality(core, &choice, &done.0).await;
+        Ok(done)
     }
 
     async fn run_accelerated(
@@ -1193,10 +1232,22 @@ fn room_to_merge(needed: u64, free: Option<u64>) -> std::result::Result<(), NotE
     }
 }
 
+/// Only YouTube's extractor needs the JS runtime (deno) for its signatures; other sites
+/// probe and download fine with yt-dlp alone.
+fn needs_js_runtime(page_url: &str) -> bool {
+    url::Url::parse(page_url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| {
+            let h = h.trim_start_matches("www.").trim_start_matches("m.");
+            h == "youtu.be" || h.ends_with("youtube.com") || h.ends_with("youtube-nocookie.com")
+        })
+}
+
 /// Installs yt-dlp and deno on first use, and xr11's own yt-dlp when the system's is too old for
 /// YouTube (#43). Offline, an old yt-dlp still works for other sites, so only a tool that is
-/// still missing is an error.
-async fn prepare_video_tools(core: &Core) -> Result<()> {
+/// still missing is an error — and a missing deno only stops YouTube, never other sites.
+async fn prepare_video_tools(core: &Core, page_url: &str) -> Result<()> {
     let video = &core.0.video;
     if !video.needs_tools().await {
         return Ok(());
@@ -1213,12 +1264,44 @@ async fn prepare_video_tools(core: &Core) -> Result<()> {
         .await;
     if let Err(e) = installed {
         let status = video.tool_status().await;
-        if status.yt_dlp.path.is_none() || status.deno.path.is_none() {
+        if status.yt_dlp.path.is_none()
+            || (needs_js_runtime(page_url) && status.deno.path.is_none())
+        {
             return Err(anyhow!("{e}"));
         }
         tracing::warn!("{e}; using the yt-dlp that is there");
     }
     Ok(())
+}
+
+/// After a video finishes: confirm with ffprobe that it really is the picked quality.
+/// A mismatch warns loudly (log + notification) instead of passing silently. Best-effort:
+/// an unreadable file still completes.
+async fn verify_video_quality(core: &Core, choice: &Choice, path: &Path) {
+    use prism_video::ChoiceKind;
+    if choice.kind != ChoiceKind::Video {
+        return;
+    }
+    let Some(want) = choice.height.filter(|h| *h > 0) else {
+        return;
+    };
+    let got = match core.0.video.media_inspect(path).await {
+        Ok(info) => info.height,
+        Err(e) => {
+            tracing::debug!("quality check skipped (unreadable output): {e:#}");
+            return;
+        }
+    };
+    if got.is_some_and(|h| (h as f64) < (want as f64) * 0.95) {
+        let got_h = got.unwrap_or(0);
+        tracing::warn!("quality mismatch: picked {want}p, file is {got_h}p ({})", path.display());
+        core.emit(CoreEvent::Notify {
+            title: "Lower quality than picked".into(),
+            body: format!(
+                "Wanted {want}p but got {got_h}p. The site may have changed its formats — try again."
+            ),
+        });
+    }
 }
 
 /// A part's piece of one stream: the bytes around the part, and the stream's header that makes
@@ -1350,6 +1433,33 @@ fn hide_dir(_path: &Path) {
     }
 }
 
+/// A free output path for a video (`name (1).mp4`, …) so a re-download never silently
+/// replaces the earlier file. Claims nothing on disk; the writer takes it right away.
+fn claim_unique_output(path: &Path) -> PathBuf {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("download");
+    prism_engine::filename::unique_path(dir, name, "", false)
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Point a yt-dlp job at a claimed file stem (`-o` keeps `%(ext)s` so merges and audio
+/// conversions still pick their own extension).
+fn claim_ytdlp_name(job: &mut prism_video::YtDlpJob, claimed: &Path) {
+    let stem = claimed
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download")
+        .replace('%', "%%");
+    if let Some(i) = job.args.iter().position(|a| a == "-o")
+        && let Some(tpl) = job.args.get_mut(i + 1)
+    {
+        *tpl = format!("{stem}.%(ext)s");
+    }
+}
+
 fn output_options(
     spec: &serde_json::Value,
     item: &DownloadItem,
@@ -1430,14 +1540,30 @@ fn pick_choice(choices: &[Choice], stored: Option<&Choice>, settings: &Settings)
                 .cloned()
                 .or_else(|| Some(s.clone()));
         }
+        // The picked quality is gone from the fresh probe. The "best" pseudo-id (extension
+        // menu, playlists) still means the tallest; anything else without a known height
+        // fails loudly instead of silently downloading another quality.
+        if s.height.is_none() {
+            if s.id == "best" {
+                return choices
+                    .iter()
+                    .find(|c| c.kind == ChoiceKind::Video)
+                    .cloned();
+            }
+            return None;
+        }
         let h = s.height.unwrap_or(u32::MAX);
         return choices
             .iter()
             .filter(|c| c.kind == ChoiceKind::Video && c.height.unwrap_or(0) <= h)
             .find(|c| c.hdr == s.hdr)
-            .or_else(|| choices.iter().find(|c| c.kind == ChoiceKind::Video))
-            .cloned()
-            .or_else(|| Some(s.clone()));
+            .or_else(|| {
+                choices
+                    .iter()
+                    .filter(|c| c.kind == ChoiceKind::Video)
+                    .min_by_key(|c| c.height.unwrap_or(u32::MAX))
+            })
+            .cloned();
     }
     let max = if settings.video.preferred_height == 0 {
         u32::MAX
@@ -1674,7 +1800,7 @@ async fn run_probe_video(
     ctx: RequestContext,
 ) -> Result<serde_json::Value> {
     let video = &core.0.video;
-    prepare_video_tools(core).await?;
+    prepare_video_tools(core, page_url).await?;
     let probe = match video
         .probe(page_url, &ctx)
         .await
@@ -1811,6 +1937,63 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pick_choice_never_silently_downgrades() {
+        let mk = |id: &str, h: u32| Choice {
+            id: id.into(),
+            height: Some(h),
+            ..Default::default()
+        };
+        let choices = vec![mk("v2160p60", 2160), mk("v1080p60", 1080), mk("v720p", 720)];
+        let settings = Settings::default();
+        // An unknown id without a known height fails loudly (no silent settings-default).
+        assert!(pick_choice(
+            &choices,
+            Some(&Choice {
+                id: "v2160p".into(),
+                ..Default::default()
+            }),
+            &settings
+        )
+        .is_none());
+        // Except the "best" pseudo-id, which still means the tallest.
+        assert_eq!(
+            pick_choice(
+                &choices,
+                Some(&Choice {
+                    id: "best".into(),
+                    ..Default::default()
+                }),
+                &settings
+            )
+            .unwrap()
+            .id,
+            "v2160p60"
+        );
+        // A known height rematches same-or-lower when its id rotated away.
+        assert_eq!(
+            pick_choice(
+                &choices,
+                Some(&Choice {
+                    id: "zzz".into(),
+                    height: Some(1080),
+                    ..Default::default()
+                }),
+                &settings
+            )
+            .unwrap()
+            .id,
+            "v1080p60"
+        );
+        // Exact ids still win outright.
+        assert_eq!(
+            pick_choice(&choices, Some(&mk("v720p", 720)), &settings)
+                .unwrap()
+                .id,
+            "v720p"
+        );
+    }
 
     #[test]
     fn a_video_is_put_together_only_with_room_for_it() {

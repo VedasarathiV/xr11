@@ -13,7 +13,7 @@ import { attempt } from "../lib/ui";
 /** Always-on-top glass strip with the active downloads; click opens the main window. */
 export default function MiniWindow() {
   const ids = useApp(useShallow((s) => Object.values(s.items).filter((i) => !i.trashed && (isActive(s.progress[i.id]?.status ?? i.status) || i.status === "queued")).sort((a, b) => a.position - b.position).map((i) => i.id)));
-  const speed = useApp((s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0));
+  const speed = useApp((s) => s.aggregate.speed);
   const show = () => void attempt(api.showMain());
   useFitHeight(Math.min(ids.length, 6));
   return (

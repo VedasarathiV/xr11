@@ -53,6 +53,10 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
   const [draft, setDraft] = useState<Queue | null>(init.draft);
   const [tab, setTab] = useState<"schedule" | "files">("schedule");
   const [nextRuns, setNextRuns] = useState<[string, string | null][]>([]);
+  const [wakeOk, setWakeOk] = useState(true);
+  useEffect(() => {
+    void api.wakeSupported().then(setWakeOk, () => setWakeOk(true));
+  }, []);
 
   const saved = queues.find((q) => q.id === selected);
   useEffect(() => {
@@ -211,8 +215,8 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
                 <Checkbox checked={s.retryFailed} onChange={(v) => setS({ retryFailed: v })}>
                   {t("Retry failed downloads")}
                 </Checkbox>
-                <Checkbox checked={s.wake} onChange={(v) => setS({ wake: v })}>
-                  {t("Wake the computer to start")}
+                <Checkbox checked={s.wake} onChange={(v) => setS({ wake: v })} disabled={!wakeOk}>
+                  {wakeOk ? t("Wake the computer to start") : t("Wake the computer to start (Windows only)")}
                 </Checkbox>
               </div>
             </div>
