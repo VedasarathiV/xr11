@@ -24,10 +24,12 @@ export const VIDEO_BUTTON_CSS = `
 .pill {
   display: inline-flex; align-items: center; gap: 7px;
   height: 32px; padding: 0 10px 0 9px; border-radius: 999px;
-  cursor: pointer; color: inherit; font: inherit; letter-spacing: .01em;
-  outline: none; user-select: none; white-space: nowrap;
+  cursor: grab; color: inherit; font: inherit; letter-spacing: .01em;
+  outline: none; user-select: none; white-space: nowrap; touch-action: none;
   transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
+.wrap.dragging { transition: none; }
+.wrap.dragging .pill { cursor: grabbing; }
 .pill:hover, .pill[aria-expanded="true"] {
   border-color: rgba(255,255,255,.26);
   background: linear-gradient(180deg, rgba(58,64,86,.70), rgba(24,27,38,.78));

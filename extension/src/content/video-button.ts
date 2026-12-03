@@ -137,6 +137,11 @@ export class VideoButton {
   private menuOpen = false;
   private enabled = false;
   private videoSites: string[] = [];
+  /** User-dragged offset from the default corner, remembered across videos. */
+  private dragOff: { dx: number; dy: number } | null = null;
+  private dragStart: { x: number; y: number; dx: number; dy: number } | null = null;
+  private dragging = false;
+  private justDragged = false;
   private prefetchTimer: ReturnType<typeof setTimeout> | undefined;
   private restPrefetch: Promise<void> | undefined;
   private observer: MutationObserver | null = null;
@@ -158,6 +163,18 @@ export class VideoButton {
   }
 
   private start(): void {
+    // Where the pill was dragged last time (shared across videos and pages).
+    try {
+      void chrome?.storage?.local.get('videoButtonOffset').then((r: unknown) => {
+        const o = (r as { videoButtonOffset?: unknown })?.videoButtonOffset as { dx?: unknown; dy?: unknown } | null | undefined;
+        if (o && typeof o.dx === 'number' && typeof o.dy === 'number' && Number.isFinite(o.dx) && Number.isFinite(o.dy)) {
+          this.dragOff = { dx: Math.max(-2000, Math.min(2000, o.dx)), dy: Math.max(-2000, Math.min(2000, o.dy)) };
+          if (this.current) this.position();
+        }
+      }).catch(() => undefined);
+    } catch {
+      /* private mode */
+    }
     this.io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const v = e.target as HTMLVideoElement;
@@ -263,7 +280,7 @@ export class VideoButton {
     this.wrap = document.createElement('div');
     this.wrap.className = 'wrap';
     this.wrap.innerHTML = `
-      <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Download this video with xr11">
+      <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Download this video with xr11 · drag to move, double-click resets">
         ${xr11Mark(18)}<span class="label">Download</span><span class="chev">${icons.chevronDown(14)}</span>
       </button>
       <div class="menu glass" role="menu"></div>`;
@@ -276,7 +293,57 @@ export class VideoButton {
       e.preventDefault();
       e.stopPropagation();
       if (!e.isTrusted || this.pill.disabled) return;
+      // A drag ends with a click: swallow it instead of opening the menu.
+      if (this.justDragged) {
+        this.justDragged = false;
+        return;
+      }
       void this.toggleMenu();
+    });
+    this.pill.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted || e.button !== 0 || this.pill.disabled) return;
+      this.dragStart = { x: e.clientX, y: e.clientY, dx: this.dragOff?.dx ?? 0, dy: this.dragOff?.dy ?? 0 };
+      this.pill.setPointerCapture?.(e.pointerId);
+    });
+    this.pill.addEventListener('pointermove', (e) => {
+      if (!e.isTrusted || !this.dragStart) return;
+      const moved = Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y);
+      if (!this.dragging && moved < 6) return;
+      if (!this.dragging) {
+        this.dragging = true;
+        this.wrap.classList.add('dragging');
+        if (this.menuOpen) this.closeMenu();
+      }
+      this.dragOff = { dx: this.dragStart.dx + e.clientX - this.dragStart.x, dy: this.dragStart.dy + e.clientY - this.dragStart.y };
+      this.position();
+    });
+    const endDrag = (e: PointerEvent) => {
+      if (!e.isTrusted || !this.dragStart) return;
+      const wasDragging = this.dragging;
+      this.dragStart = null;
+      this.dragging = false;
+      this.wrap.classList.remove('dragging');
+      if (wasDragging) {
+        this.justDragged = true;
+        // Remember where the pill was left, on every video from now on.
+        try {
+          void chrome?.storage?.local.set({ videoButtonOffset: this.dragOff ?? { dx: 0, dy: 0 } });
+        } catch {
+          /* private mode: offset lasts for this page */
+        }
+      }
+    };
+    this.pill.addEventListener('pointerup', endDrag);
+    this.pill.addEventListener('pointercancel', endDrag);
+    this.pill.addEventListener('dblclick', (e) => {
+      if (!e.isTrusted) return;
+      this.dragOff = null;
+      try {
+        void chrome?.storage?.local.remove('videoButtonOffset');
+      } catch {
+        /* ignore */
+      }
+      this.position();
     });
     this.pill.addEventListener('pointerenter', (e) => {
       if (e.isTrusted) this.prefetch();
@@ -374,7 +441,7 @@ export class VideoButton {
             if (!this.menuOpen) this.hide(true);
           } else if (this.current === v && this.context(v).key === contextKey) {
             this.pill.disabled = false;
-            this.pill.title = 'Download this video with xr11';
+            this.pill.title = 'Download this video with xr11 · drag to move, double-click resets';
             this.pill.querySelector('.label')!.textContent = 'Download';
           }
         }).then(done, done);
@@ -422,9 +489,12 @@ export class VideoButton {
     const pw = this.pill.offsetWidth || 118;
     const ph = this.pill.offsetHeight || 32;
     const inFs = !!document.fullscreenElement;
-    const x = Math.max(8, Math.min(r.right, vw) - pw - 10);
+    const ax = Math.max(8, Math.min(r.right, vw) - pw - 10);
     // Above the player's top-right edge when there is room, else just inside it.
-    const y = !inFs && r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    const ay = !inFs && r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    // …plus where the user dragged it (kept on screen).
+    const x = Math.max(4, Math.min(ax + (this.dragOff?.dx ?? 0), vw - pw - 4));
+    const y = Math.max(4, Math.min(ay + (this.dragOff?.dy ?? 0), vh - ph - 4));
     this.wrap.style.setProperty('--x', `${x}px`);
     this.wrap.style.setProperty('--y', `${y}px`);
     // Open the menu upwards when there's no room below.
