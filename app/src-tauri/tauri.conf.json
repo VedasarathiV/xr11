@@ -82,7 +82,7 @@
           "../../packaging/windows/native-host.wxs"
         ],
         "componentRefs": [
-          "PrismNativeHostRegistration"
+          "xr11NativeHostRegistration"
         ]
       }
     },
