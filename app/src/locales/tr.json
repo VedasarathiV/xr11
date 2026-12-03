@@ -805,6 +805,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… veya magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — dosyaları bir sonraki adımda seçeceksiniz.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 adresi denetler ve “Dosya indir” penceresini gösterir.",
+  "Not found": "Bulunamadı",
+  "No scanner found — install ClamAV or pick a custom command.": "Tarayıcı bulunamadı — ClamAV kurun veya özel komut seçin.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Müzik → Music/, diğerleri → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "“Bana sor” indirmeyi duraklatır ve bildirir; devam etmek ikisini de tutar.",
   " · trying smaller": " · daha küçüğünü deniyor",

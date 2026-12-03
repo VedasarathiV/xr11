@@ -130,6 +130,37 @@ pub fn should_scan(cfg: &Antivirus, file: &Path) -> bool {
         .any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext))
 }
 
+/// Which scanner the settings resolve to (for the Settings honesty row).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannerStatus {
+    pub kind: String,
+    pub found: bool,
+    pub path: Option<String>,
+}
+
+pub fn status(cfg: &Antivirus) -> ScannerStatus {
+    let kind = match cfg.kind {
+        crate::settings::AntivirusKind::Auto if cfg!(windows) => "defender",
+        crate::settings::AntivirusKind::Auto => "clamav",
+        crate::settings::AntivirusKind::Defender => "defender",
+        crate::settings::AntivirusKind::ClamAv => "clamav",
+        crate::settings::AntivirusKind::Custom => "custom",
+    };
+    match scanner(cfg) {
+        Some((exe, _)) => ScannerStatus {
+            kind: kind.into(),
+            found: true,
+            path: Some(exe.to_string_lossy().into_owned()),
+        },
+        None => ScannerStatus {
+            kind: kind.into(),
+            found: false,
+            path: None,
+        },
+    }
+}
+
 pub async fn scan(cfg: &Antivirus, file: &Path) -> ScanResult {
     if !should_scan(cfg, file) {
         return ScanResult::Skipped;

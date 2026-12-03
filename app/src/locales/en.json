@@ -1016,6 +1016,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… or magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — you will choose the files next.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 checks the address and shows the Download File dialog.",
+  "Not found": "Not found",
+  "No scanner found — install ClamAV or pick a custom command.": "No scanner found — install ClamAV or pick a custom command.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Music → Music/, everything else → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "“Ask me” pauses the download and notifies you; resume keeps both.",
   " · trying smaller": " · trying smaller",

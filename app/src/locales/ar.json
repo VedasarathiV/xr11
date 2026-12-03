@@ -888,6 +888,8 @@
   "https://… , ftp://… or magnet:?…": "https://… أو ftp://… أو magnet:?…",
   "Torrent — you will choose the files next.": "تورنت — ستختار الملفات في الخطوة التالية.",
   "xr11 checks the address and shows the Download File dialog.": "يتحقق xr11 من العنوان ويعرض نافذة «تنزيل ملف».",
+  "Not found": "غير موجود",
+  "No scanner found — install ClamAV or pick a custom command.": "لم يتم العثور على ماسح — ثبّت ClamAV أو اختر أمرًا مخصصًا.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/، Music → Music/، والباقي → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "خيار «اسألني» يوقف التنزيل مؤقتًا ويُشعر؛ الاستئناف يحتفظ بالنسختين.",
   " · trying smaller": " · يحاول حجمًا أصغر",

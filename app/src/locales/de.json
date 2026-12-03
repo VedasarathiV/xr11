@@ -805,6 +805,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… oder magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — die Dateien wählen Sie im nächsten Schritt.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 prüft die Adresse und zeigt den Dialog „Datei herunterladen“.",
+  "Not found": "Nicht gefunden",
+  "No scanner found — install ClamAV or pick a custom command.": "Kein Scanner gefunden — ClamAV installieren oder eigenen Befehl wählen.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Musik → Music/, alles andere → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "„Nachfragen“ hält den Download an und benachrichtigt; Fortsetzen behält beide.",
   " · trying smaller": " · versucht kleiner",

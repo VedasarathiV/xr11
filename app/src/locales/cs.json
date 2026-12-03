@@ -841,6 +841,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… nebo magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — soubory vyberete v dalším kroku.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 adresu ověří a zobrazí dialog Stáhnout soubor.",
+  "Not found": "Nenalezeno",
+  "No scanner found — install ClamAV or pick a custom command.": "Nenalezen žádný skener — nainstalujte ClamAV nebo zvolte vlastní příkaz.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Hudba → Music/, ostatní → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "„Zeptat se“ stahování pozastaví a upozorní; pokračováním se ponechají oba soubory.",
   " · trying smaller": " · zkouší menší",

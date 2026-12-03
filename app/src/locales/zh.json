@@ -787,6 +787,8 @@
   "https://… , ftp://… or magnet:?…": "https://…、ftp://… 或 magnet:?…",
   "Torrent — you will choose the files next.": "种子——下一步选择文件。",
   "xr11 checks the address and shows the Download File dialog.": "xr11 会检查该地址并显示“下载文件”对话框。",
+  "Not found": "未找到",
+  "No scanner found — install ClamAV or pick a custom command.": "未找到扫描程序——请安装 ClamAV 或选择自定义命令。",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/，Music → Music/，其他 → Other/…",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "“询问我”会暂停下载并通知；继续则保留两者。",
   " · trying smaller": " · 正在尝试更小",

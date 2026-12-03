@@ -460,6 +460,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               </Row>
             </>
           )}
+          <ScannerStatusRow kind={s.antivirus.kind} command={s.antivirus.command} />
           <Row title={t("Only these extensions")} hint={t("Empty = scan every file")} align="start">
             <ListField value={s.antivirus.extensions} onCommit={(v) => save({ antivirus: { extensions: v } })} label={t("Scanned extensions")} rows={2} placeholder="exe, msi, zip" />
           </Row>
@@ -484,6 +485,32 @@ const ACCENTS = [
   ["jade", tk("Jade"), "#6fd0aa", "#0a6b50"],
   ["crimson", tk("Crimson"), "#e79aa5", "#9e2e3f"],
 ] as const;
+
+/** Honesty row: which scanner (if any) the settings resolve to right now. */
+function ScannerStatusRow({ kind, command }: { kind: string; command: string }) {
+  const [status, setStatus] = useState<{ kind: string; found: boolean; path?: string | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api
+      .antivirusStatus()
+      .then((s) => alive && setStatus(s))
+      .catch(() => alive && setStatus(null));
+    return () => {
+      alive = false;
+    };
+  }, [kind, command]);
+  if (!status) return null;
+  return (
+    <Row
+      title={t("Status")}
+      hint={status.found ? status.path ?? undefined : t("No scanner found — install ClamAV or pick a custom command.")}
+    >
+      <span className={status.found ? "badge badge--success" : "badge badge--warning"}>
+        {status.found ? t("Ready") : t("Not found")}
+      </span>
+    </Row>
+  );
+}
 
 function Appearance({ s }: { s: Settings }) {
   const light = document.documentElement.dataset.theme === "light";

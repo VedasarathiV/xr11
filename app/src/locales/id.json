@@ -793,6 +793,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… atau magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — selanjutnya Anda memilih file.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 memeriksa alamat lalu menampilkan dialog Unduh file.",
+  "Not found": "Tidak ditemukan",
+  "No scanner found — install ClamAV or pick a custom command.": "Pemindai tidak ditemukan — instal ClamAV atau pilih perintah kustom.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Musik → Music/, lainnya → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "“Tanya saya” menjeda unduhan dan memberi tahu; lanjutkan untuk menyimpan keduanya.",
   " · trying smaller": " · mencoba lebih kecil",

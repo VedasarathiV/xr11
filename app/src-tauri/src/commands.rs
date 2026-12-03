@@ -854,6 +854,14 @@ pub async fn media_clear(core: State<'_, Core>) -> CmdResult<Vec<prism_core::med
     Ok(core.media_clear())
 }
 
+/// Which antivirus scanner the settings resolve to (honesty row in Settings).
+#[tauri::command]
+pub async fn antivirus_status(
+    core: State<'_, Core>,
+) -> CmdResult<prism_core::antivirus::ScannerStatus> {
+    Ok(prism_core::antivirus::status(&core.settings().antivirus))
+}
+
 /// Where a category's files go (single source of truth for the UI's folder suggestions).
 #[tauri::command]
 pub async fn resolve_save_dir(core: State<'_, Core>, category_id: String) -> CmdResult<String> {

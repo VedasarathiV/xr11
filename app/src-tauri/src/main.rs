@@ -336,6 +336,7 @@ fn main() {
             commands::media_cancel,
             commands::media_clear,
             commands::resolve_save_dir,
+            commands::antivirus_status,
             commands::main_window_starts_visible,
             commands::native_material,
             commands::app_run_id,

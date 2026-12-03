@@ -823,6 +823,8 @@
   "https://… , ftp://… or magnet:?…": "https://… , ftp://… o magnet:?…",
   "Torrent — you will choose the files next.": "Torrent — a continuación elegirás los archivos.",
   "xr11 checks the address and shows the Download File dialog.": "xr11 comprueba la dirección y muestra el diálogo Descargar archivo.",
+  "Not found": "No encontrado",
+  "No scanner found — install ClamAV or pick a custom command.": "No se encontró escáner: instala ClamAV o elige un comando personalizado.",
   "Video → Video/, Music → Music/, everything else → Other/ …": "Video → Video/, Música → Music/, lo demás → Other/ …",
   "“Ask me” pauses the download and notifies you; resume keeps both.": "«Preguntarme» pausa la descarga y avisa; continuar conserva ambos.",
   " · trying smaller": " · probando más pequeño",

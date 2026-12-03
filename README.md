@@ -113,6 +113,7 @@ Deep dive: [ARCHITECTURE.md](ARCHITECTURE.md).
 Issues and pull requests are welcome — beginners included. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) first (setup, checks, and style), then open an issue or
 a draft PR. Release process: [release/README.txt](release/README.txt) (maintainers).
+Planned work: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## 📄 License
 

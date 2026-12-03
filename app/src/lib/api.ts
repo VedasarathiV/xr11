@@ -268,6 +268,7 @@ export const api = {
   mediaCancel: (id: string) => invoke<void>("media_cancel", { id }),
   mediaClear: () => invoke<import("./media").MediaJob[]>("media_clear"),
   resolveSaveDir: (categoryId: string) => invoke<string>("resolve_save_dir", { categoryId }),
+  antivirusStatus: () => invoke<{ kind: string; found: boolean; path?: string | null }>("antivirus_status"),
   appRunId: () => invoke<number>("app_run_id"),
   /** Whether the OS puts a material (Mica / vibrancy) behind the window. */
   nativeMaterial: () => invoke<boolean>("native_material"),
