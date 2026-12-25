@@ -158,7 +158,10 @@ try {
   await step('service worker says hello to the app through the native host', async () => {
     // Trigger explicitly: a fresh unpacked MV3 extension does not reliably run
     // onInstalled before the first test assertion on every Chromium build.
-    await sw.evaluate(() => globalThis.__prism.hello(true, true));
+    // Do not await this promise inside Playwright: native-host delivery is
+    // verified by the app-side message below and the worker may already have
+    // an in-flight startup hello on the same port.
+    await sw.evaluate(() => { void globalThis.__prism.hello(true, true).catch(() => undefined); });
     const { msg } = await mock.waitFor((m) => m.type === 'hello', 10000);
     assert.equal(msg.protocol, 1);
     assert.equal(msg.noLaunch, true);
@@ -211,6 +214,29 @@ try {
     const timing = await sw.evaluate(() => globalThis.__prism.lastCapture);
     console.log(`    click → app latency: ${latency} ms (extension decide ${timing.decidedMs?.toFixed(1)} ms, decide → delivered ${timing.deliveredMs?.toFixed(1)} ms); browser items after: ${JSON.stringify(items)}; playwright saw download event: ${!!browserDownload}`);
     return `${latency} ms click→app`;
+  });
+
+  await step('(1a) the in-page file button sends a direct file link to xr11', async () => {
+    const anchor = await page.locator('#zip').boundingBox();
+    assert.ok(anchor, 'the direct file link must be visible');
+    const viewport = page.viewportSize();
+    assert.ok(viewport, 'the page viewport must be available');
+    const width = Math.min(184, viewport.width - 16);
+    const left = Math.max(8, Math.min(viewport.width - width - 8, anchor.x + anchor.width - width));
+    const top = anchor.y + anchor.height + 8;
+    await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height / 2);
+    await sleep(80);
+    let browserDownload = false;
+    page.once('download', () => { browserDownload = true; });
+    const since = Date.now();
+    await page.mouse.click(left + 82, top + 17);
+    const { msg } = await mock.waitFor((m) => m.type === 'download' && m.source === 'popup', 3000, { since });
+    assert.equal(msg.url, `${site.origin}/files/test.zip`);
+    assert.equal(msg.referrer, `${site.origin}/`);
+    assert.equal(msg.pageUrl, `${site.origin}/`);
+    await sleep(150);
+    assert.equal(browserDownload, false, 'the in-page action should not start a browser download');
+    return 'direct ZIP hand-off; no browser download started';
   });
 
   await step('(1b) Alt+click (bypass key) lets the browser keep the download', async () => {
@@ -668,9 +694,17 @@ try {
       globalThis.__prism.lastCapture.url = undefined;
       globalThis.__prism.lastCapture.result = undefined;
     });
+    const zipUrl = `${site.origin}/files/test.zip`;
+    // Chromium retains completed/interrupted download history for a URL. Clear
+    // the successful capture records so this assertion checks only fail-open.
+    await sw.evaluate(async (url) => {
+      for (const item of await chrome.downloads.search({ url })) {
+        await chrome.downloads.cancel(item.id).catch(() => {});
+        await chrome.downloads.erase({ id: item.id });
+      }
+    }, zipUrl);
     const since = Date.now();
     await page.click('#zip');
-    const zipUrl = `${site.origin}/files/test.zip`;
     // The host tries to launch the (missing) app, gives up, and the extension releases the download.
     const lc = await until(
       () => sw.evaluate((u) => {

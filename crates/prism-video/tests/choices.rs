@@ -75,6 +75,33 @@ fn youtube_mp4_choices_prefer_h264_and_aac() {
 }
 
 #[test]
+fn mp4_codec_compatibility_precedes_frame_rate() {
+    let mut v = video("youtube_bbb.json");
+    let mut av1 = v
+        .formats
+        .iter()
+        .find(|f| f.vcodec.as_deref().is_some_and(|c| c.starts_with("av01")))
+        .unwrap()
+        .clone();
+    av1.format_id = "test-av1-720p60".into();
+    av1.height = Some(720);
+    av1.width = Some(1280);
+    av1.fps = Some(60.0);
+    v.formats
+        .iter_mut()
+        .filter(|f| {
+            f.height == Some(720) && f.vcodec.as_deref().is_some_and(|c| c.starts_with("avc1"))
+        })
+        .for_each(|f| f.fps = Some(30.0));
+    v.formats.push(av1);
+
+    let choices = compute_choices(&v, Container::Mp4);
+    let c720 = choices.iter().find(|c| c.height == Some(720)).unwrap();
+    assert_eq!(c720.vcodec.as_deref(), Some("H.264"));
+    assert_eq!(c720.fps, Some(30.0));
+}
+
+#[test]
 fn youtube_mkv_and_webm_prefer_vp9_and_opus() {
     let v = video("youtube_bbb.json");
     for container in [Container::Mkv, Container::Webm] {

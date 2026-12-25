@@ -1238,5 +1238,6 @@
   "Download attachment": "下载附件",
   "Download progress": "下载进度",
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "使用 Telegram API 需要 Telegram 账号。登录验证码和两步验证密码只在 xr11 中输入，不会保存。",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram 消息链接 — xr11 使用您在本机登录的 Telegram 账号下载附件。"
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram 消息链接 — xr11 使用您在本机登录的 Telegram 账号下载附件。",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "下载后，xr11 会将视频转换为 H.264/AAC MP4，以便在更多桌面播放器中打开。转换需要额外时间和磁盘空间。"
 }

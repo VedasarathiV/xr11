@@ -294,12 +294,19 @@ pub fn convert_args(
                     s(crf),
                 ]);
                 a.extend([s("-pix_fmt"), s("yuv420p")]);
-                if info.audio_codec.as_deref() == Some("aac") {
-                    a.extend([s("-c:a"), s("copy")]);
-                } else {
-                    let b = if high { "192k" } else { "160k" };
-                    a.extend([s("-c:a"), s("aac"), s("-b:a"), s(b), s("-ac"), s("2")]);
-                }
+                // Use AAC-LC in the compatibility output. Copying an input merely labelled
+                // "aac" can preserve HE-AAC profiles that older desktop players reject.
+                let b = if high { "192k" } else { "160k" };
+                a.extend([
+                    s("-c:a"),
+                    s("aac"),
+                    s("-profile:a"),
+                    s("aac_low"),
+                    s("-b:a"),
+                    s(b),
+                    s("-ac"),
+                    s("2"),
+                ]);
                 a.extend([s("-movflags"), s("+faststart"), s("-f"), s("mp4")]);
             }
             Target::Webm => {
@@ -481,12 +488,15 @@ mod tests {
             &a,
             &["-c:v", "libx264", "-preset", "fast", "-crf", "23"]
         ));
-        assert!(has(&a, &["-c:a", "aac", "-b:a", "160k"]));
+        assert!(has(
+            &a,
+            &["-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k"]
+        ));
         assert!(has(&a, &["-pix_fmt", "yuv420p"]));
         assert!(has(&a, &["-movflags", "+faststart", "-f", "mp4"]));
         let a = convert_args(&video("hevc", Some("aac")), Target::Mp4, Quality::High, out).unwrap();
         assert!(has(&a, &["-preset", "medium", "-crf", "20"]));
-        assert!(has(&a, &["-c:a", "copy"]));
+        assert!(has(&a, &["-c:a", "aac", "-profile:a", "aac_low"]));
     }
 
     #[test]

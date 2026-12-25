@@ -73,6 +73,9 @@ pub struct YtDlpJob {
     /// The part of the video being cut (its progress is ffmpeg's, see [`crate::progress::PartProgress`]).
     #[serde(default)]
     pub section: Option<Section>,
+    /// Re-encode non-universal codecs to H.264/AAC after yt-dlp finishes.
+    #[serde(default)]
+    pub transcode_mp4_for_compatibility: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,6 +147,24 @@ pub fn accelerated_blocker(
         }
     }
     None
+}
+
+/// Whether this selection needs a real H.264/AAC conversion for broad MP4 player support.
+/// Remuxing VP9, AV1 or HEVC into an `.mp4` file does not make those codecs playable everywhere.
+pub fn needs_compatible_mp4(info: &VideoInfo, choice: &Choice) -> bool {
+    if choice.kind != ChoiceKind::Video || choice.container != Container::Mp4 {
+        return false;
+    }
+    if choice.vcodec.as_deref() != Some("H.264") {
+        return true;
+    }
+    let muxed_source = choice
+        .format_id
+        .as_ref()
+        .and_then(|id| find(info, &Some(id.clone())).flatten())
+        .is_some_and(|f| f.kind == crate::model::FormatKind::Muxed);
+    let has_audio_source = choice.audio_format_id.is_some() || muxed_source;
+    has_audio_source && choice.acodec.as_deref() != Some("AAC")
 }
 
 /// Parse yt-dlp's per-format `cookies` string (`a=b; Domain=..; Path=/; c=d; ...`) into a Cookie header.
@@ -346,7 +367,10 @@ pub fn plan(
     delete_inputs: bool,
     concurrent_fragments: u8,
 ) -> Plan {
-    match accelerated_blocker(info, choice, opts) {
+    let reason = accelerated_blocker(info, choice, opts).or_else(|| {
+        needs_compatible_mp4(info, choice).then(|| "MP4 player compatibility conversion".into())
+    });
+    match reason {
         None => Plan::Accelerated(plan_accelerated(
             info,
             choice,
@@ -755,5 +779,6 @@ pub fn plan_ytdlp(
         context: ctx.clone(),
         reason,
         section,
+        transcode_mp4_for_compatibility: needs_compatible_mp4(info, choice),
     }
 }

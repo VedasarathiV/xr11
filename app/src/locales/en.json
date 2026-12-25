@@ -1261,5 +1261,6 @@
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.",
   "Removing…": "Removing…",
   "Copied": "Copied",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account."
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space."
 }

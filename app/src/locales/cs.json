@@ -1307,5 +1307,6 @@
   "Download attachment": "Stáhnout přílohu",
   "Download progress": "Průběh stahování",
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "Přístup k API Telegramu vyžaduje účet Telegram. Přihlašovací kódy a hesla dvoufázového ověření zadáváte pouze v xr11 a neukládají se.",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Odkaz na zprávu Telegramu — xr11 stáhne přílohu pomocí vašeho místního účtu Telegramu."
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Odkaz na zprávu Telegramu — xr11 stáhne přílohu pomocí vašeho místního účtu Telegramu.",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "xr11 po stažení převede video do MP4 s H.264/AAC, aby šlo přehrát ve více stolních přehrávačích. Převod zabere více času a místa na disku."
 }
