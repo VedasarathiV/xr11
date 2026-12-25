@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 2.0" src="https://img.shields.io/badge/version-2.0.0-e8bb5c?style=flat-square">
+  <img alt="Version 2.0" src="https://img.shields.io/badge/version-2.1.0-e8bb5c?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
 </p>
@@ -83,12 +83,11 @@ macOS Application Support folder, so the app does not need the source project fo
 - `assets/` — xr11 brand artwork, icons, and generated image assets.
 - `packaging/` — platform-specific installer and application packaging configuration.
 - `scripts/` — build, release, smoke-check, and maintenance utilities.
-- `site/` — public product website and platform/feature pages, published with GitHub Pages.
+- `site/` — archived static website source; this repository no longer publishes it.
 - `docs/` — architecture, build, release, user, and project documentation.
 - `release/` — release instructions and locally generated release artifacts; generated binaries are not source files.
 - `docs/PROJECTS.md` — plain-language descriptions of the app, crates, extension, website, and supporting folders.
 
-The Pages workflow requires GitHub Pages to be enabled with **Settings → Pages → Build and deployment → Source: GitHub Actions**. See [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 Frontend checks:
 

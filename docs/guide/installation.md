@@ -1,6 +1,6 @@
 # Installing xr11
 
-Download the latest version from the **[Releases page](https://github.com/FortoGraphy/prism-download-manager/releases/latest)**.
+Download the latest version from the **[Releases page](https://github.com/VedasarathiV/xr11/releases/latest)**.
 
 | Your system | Download | Notes |
 |---|---|---|

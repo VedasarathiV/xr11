@@ -50,7 +50,7 @@ Firefox only keeps unsigned extensions until it restarts, so choose one of:
 * **Try it now (until restart):** open **`about:debugging#/runtime/this-firefox`** →
   **Load Temporary Add-on…** → pick `manifest.json` inside the **`firefox`** folder. xr11 →
   Settings → Browser integration shows the folder (it's also in `xr11-firefox.zip` on the
-  [latest release](https://github.com/FortoGraphy/prism-download-manager/releases/latest)).
+  [latest release](https://github.com/VedasarathiV/xr11/releases/latest)).
 * **Permanent (Firefox Developer Edition / Nightly / ESR):** open `about:config`, set
   `xpinstall.signatures.required` to `false`, then open `about:addons` → gear icon →
   **Install Add-on From File…** → pick `xr11-firefox.zip`.
@@ -95,7 +95,7 @@ does not end in a familiar file extension.
 ## Adding it by hand instead
 
 Rather not use the store? Download `xr11-chromium.zip` from the
-[latest release](https://github.com/FortoGraphy/prism-download-manager/releases/latest) (or
+[latest release](https://github.com/VedasarathiV/xr11/releases/latest) (or
 build it with `npm run build --prefix extension`), unzip it into a folder that stays, then on
 the browser's extensions page turn on **Developer mode** → **Load unpacked** → that folder.
 xr11 → Settings → Browser integration → *Add it by hand instead* walks you through it with

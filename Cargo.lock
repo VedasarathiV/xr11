@@ -5038,7 +5038,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "prism-app"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "prism-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5118,7 +5118,7 @@ dependencies = [
 
 [[package]]
 name = "prism-engine"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5160,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "prism-native-host"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5172,7 +5172,7 @@ dependencies = [
 
 [[package]]
 name = "prism-telegram"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chacha20poly1305",
  "getrandom 0.3.4",
@@ -5190,7 +5190,7 @@ dependencies = [
 
 [[package]]
 name = "prism-testserver"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5211,7 +5211,7 @@ dependencies = [
 
 [[package]]
 name = "prism-torrent"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5226,7 +5226,7 @@ dependencies = [
 
 [[package]]
 name = "prism-video"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bytes",
  "chrono",

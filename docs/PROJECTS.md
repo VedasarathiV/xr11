@@ -22,20 +22,15 @@ jobs, and fetch AI model files. It downloads model files; it does not run or tra
 
 | Folder | Description |
 | --- | --- |
-| `site/` | Static product website, download pages, browser-extension guide, and feature pages. GitHub Pages publishes this folder. |
+| `site/` | Archived static website source. This repository does not deploy it. |
 | `docs/` | Architecture, build, release, design, troubleshooting, and user-facing documentation. |
 | `assets/brand/` | Source logos, application icons, tray artwork, and scripts used to generate brand images. |
 | `packaging/linux/` | Linux application packaging and launch integration. |
 | `packaging/macos/` | macOS app and disk-image packaging resources. |
 | `packaging/windows/` | Windows installer and application packaging resources. |
 | `scripts/` | Build helpers, platform smoke checks, release data, and repository maintenance scripts. |
-| `site/mac/`, `site/windows/`, `site/linux/` | Platform-specific xr11 information and download pages. |
-| `site/browser-extension/` | Instructions and information about the xr11 browser add-on. |
-| `site/hugging-face/` | Product page describing AI model file downloads from Hugging Face. |
-| `site/idm-alternative/` | Product information for people comparing xr11 with Internet Download Manager. |
-| `site/tools/` | Website-only helpers and assets used while building or maintaining site pages. |
 | `release/` | Local release output area and release instructions. Build outputs placed here are generated artifacts, not another source project. |
-| `.github/workflows/` | GitHub Actions for CI, release builds, site deployment, and repository automation. |
+| `.github/workflows/` | GitHub Actions for CI, release builds, and repository automation. |
 
 ## What the app is for
 

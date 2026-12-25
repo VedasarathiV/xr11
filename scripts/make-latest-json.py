@@ -15,7 +15,7 @@ if len(sys.argv) != 4:
 
 src, tag, notes_path = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
 version = tag[1:] if tag.startswith("v") else tag
-base = os.environ.get("UPDATE_BASE_URL") or f"https://github.com/FortoGraphy/prism-download-manager/releases/download/{tag}/"
+base = os.environ.get("UPDATE_BASE_URL") or f"https://github.com/VedasarathiV/xr11/releases/download/{tag}/"
 base = base.rstrip("/") + "/"
 
 if not src.is_dir():
