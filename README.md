@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 2.1.1" src="https://img.shields.io/badge/version-2.1.1-e8bb5c?style=flat-square">
+  <img alt="Version 2.1.2" src="https://img.shields.io/badge/version-2.1.2-e8bb5c?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
 </p>
