@@ -37,6 +37,15 @@ fn main() -> ExitCode {
             println!("prism-native-host {}", prism_native_host::VERSION);
             ExitCode::SUCCESS
         }
+        Invocation::Mcp => ExitCode::from(prism_native_host::mcp::run() as u8),
+        Invocation::Command(args) => {
+            if args.is_empty() {
+                println!("{}", prism_native_host::args::COMMAND_USAGE);
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(prism_native_host::cli::run(&args) as u8)
+            }
+        }
         Invocation::Register(r) => {
             let mut opts = RegisterOptions::new(r.host_path.unwrap_or_else(current_exe));
             opts.browsers = r.browsers;

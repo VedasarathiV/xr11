@@ -5,6 +5,9 @@
 //! and newly added options pick up sensible values.
 
 use serde::{Deserialize, Serialize};
+
+/// Maximum supported parallel HTTP connections per download.
+pub const MAX_CONNECTIONS_PER_DOWNLOAD: u8 = 64;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -23,6 +26,8 @@ pub struct Settings {
     pub antivirus: Antivirus,
     pub video: Video,
     pub hugging_face: HuggingFace,
+    /// Local command-line and MCP access (off until the user opts in).
+    pub automation: Automation,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
@@ -41,6 +46,13 @@ pub struct HuggingFace {
     pub token: String,
     /// Where models go, each in `<owner>/<name>` below it ("" = `Models` in the download folder).
     pub folder: String,
+}
+
+/// Local scripts and MCP clients that control xr11 through its authenticated loopback IPC.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Automation {
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -138,7 +150,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: Theme::System,
-            accent: "steel".into(),
+            accent: "amber".into(),
             density: Density::Comfortable,
             motion: MotionPref::System,
             reduce_transparency: false,
@@ -291,19 +303,108 @@ pub struct Capture {
 }
 
 pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
-    "3gp", "7z", "aac", "ace", "aif", "aiff", "apk", "appimage", "arj", "asf", "avi", "bin", "bz2",
-    "cab", "ckpt", "deb", "dmg", "exe", "flac", "flv", "ggml", "gguf", "gz", "gzip", "h5", "img",
-    "iso", "lzh", "m4a", "m4v", "mkv", "mlmodel", "model", "mov", "mp3", "mp4", "mpa", "mpe",
-    "mpeg", "mpg", "msi", "msix", "msu", "msgpack", "ogg", "ogv", "onnx", "opus", "ot", "pb",
-    "pdf", "pkg", "ppt", "pptx", "pt", "pth", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb",
-    "rpm", "safetensors", "sea", "sit", "sitx", "tar", "tflite", "tgz", "tif", "tiff", "torrent",
-    "wav", "webm", "weights", "wma", "wmv", "xz", "z", "zip", "zst",
+    "3gp",
+    "7z",
+    "aac",
+    "ace",
+    "aif",
+    "aiff",
+    "apk",
+    "appimage",
+    "arj",
+    "asf",
+    "avi",
+    "bin",
+    "bz2",
+    "cab",
+    "ckpt",
+    "deb",
+    "dmg",
+    "exe",
+    "flac",
+    "flv",
+    "ggml",
+    "gguf",
+    "gz",
+    "gzip",
+    "h5",
+    "img",
+    "iso",
+    "lzh",
+    "m4a",
+    "m4v",
+    "mkv",
+    "mlmodel",
+    "model",
+    "mov",
+    "mp3",
+    "mp4",
+    "mpa",
+    "mpe",
+    "mpeg",
+    "mpg",
+    "msi",
+    "msix",
+    "msu",
+    "msgpack",
+    "ogg",
+    "ogv",
+    "onnx",
+    "opus",
+    "ot",
+    "pb",
+    "pdf",
+    "pkg",
+    "ppt",
+    "pptx",
+    "pt",
+    "pth",
+    "qt",
+    "r00",
+    "r01",
+    "ra",
+    "rar",
+    "rm",
+    "rmvb",
+    "rpm",
+    "safetensors",
+    "sea",
+    "sit",
+    "sitx",
+    "tar",
+    "tflite",
+    "tgz",
+    "tif",
+    "tiff",
+    "torrent",
+    "wav",
+    "webm",
+    "weights",
+    "wma",
+    "wmv",
+    "xz",
+    "z",
+    "zip",
+    "zst",
 ];
 
 /// Model-file extensions merged into already-stored capture lists once (migration v1).
 pub const MODEL_CAPTURE_EXTENSIONS: &[&str] = &[
-    "ckpt", "ggml", "gguf", "h5", "mlmodel", "model", "msgpack", "onnx", "ot", "pb", "pt",
-    "pth", "safetensors", "tflite", "weights",
+    "ckpt",
+    "ggml",
+    "gguf",
+    "h5",
+    "mlmodel",
+    "model",
+    "msgpack",
+    "onnx",
+    "ot",
+    "pb",
+    "pt",
+    "pth",
+    "safetensors",
+    "tflite",
+    "weights",
 ];
 
 impl Default for Capture {
@@ -445,7 +546,11 @@ pub enum SponsorBlock {
 pub struct Video {
     pub ytdlp_path: String,
     pub ffmpeg_path: String,
-    pub auto_update: bool,
+    /// Optional gallery-dl executable path. Empty searches PATH.
+    pub gallery_dl_path: String,
+    /// Fetch missing managed video tools automatically. Disabled by default for local-first use;
+    /// the user can install tools manually from the Video & streams settings page.
+    pub auto_install_tools: bool,
     /// Preferred max height ("best" = 0).
     pub preferred_height: u32,
     pub container: String,
@@ -470,7 +575,8 @@ impl Default for Video {
         Self {
             ytdlp_path: String::new(),
             ffmpeg_path: String::new(),
-            auto_update: true,
+            gallery_dl_path: String::new(),
+            auto_install_tools: false,
             preferred_height: 1080,
             container: "mp4".into(),
             audio_format: "m4a".into(),
@@ -520,6 +626,18 @@ mod tests {
         assert_eq!(s.downloads.default_connections, 16);
         assert_eq!(s.downloads.max_connections, 32);
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+        assert!(!s.automation.enabled);
+        assert!(!s.general.check_updates);
+        assert!(!s.video.auto_install_tools);
+    }
+
+    #[test]
+    fn retired_auto_update_setting_does_not_enable_network_tool_downloads() {
+        let s: Settings = serde_json::from_value(serde_json::json!({
+            "video": {"autoUpdate": true}
+        }))
+        .unwrap();
+        assert!(!s.video.auto_install_tools);
     }
 
     #[test]
@@ -529,6 +647,6 @@ mod tests {
             .unwrap();
         assert_eq!(s.appearance.theme, Theme::Light);
         assert!(s.downloads.speed_limiter_enabled);
-        assert_eq!(s.appearance.accent, "steel");
+        assert_eq!(s.appearance.accent, "amber");
     }
 }

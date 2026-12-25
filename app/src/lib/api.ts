@@ -9,6 +9,8 @@ import type {
   Category,
   CoreEvent,
   DownloadItem,
+  GalleryImage,
+  GalleryPreview,
   GrabberConfig,
   GrabberProject,
   HfContext,
@@ -16,6 +18,7 @@ import type {
   HfPresent,
   HfRepo,
   HfRepoFile,
+  HostProfile,
   ItemDetails,
   Queue,
   Settings,
@@ -126,6 +129,18 @@ export interface TorrentMeta {
   files: { index: number; path: string; size: number }[];
 }
 
+export interface TelegramStatus {
+  configured: boolean;
+  authorized: boolean;
+  accountName: string | null;
+  accountPhone: string | null;
+}
+
+export interface TelegramProgress {
+  downloaded: number;
+  size: number | null;
+}
+
 export type TorrentSource = { type: "url"; value: string } | { type: "file"; value: string };
 
 export interface HfAddArgs {
@@ -141,6 +156,18 @@ export const api = {
   bootstrap: () => invoke<Bootstrap>("bootstrap"),
   updateSettings: (patch: unknown) => invoke<Settings>("update_settings", { patch }),
   toggleSpeedLimiter: () => invoke<boolean>("toggle_speed_limiter"),
+  hostProfiles: () => invoke<HostProfile[]>("host_profiles"),
+  forgetHostProfile: (host: string) => invoke<void>("forget_host_profile", { host }),
+
+  telegramStatus: () => invoke<TelegramStatus>("telegram_status"),
+  telegramConfigure: (apiId: number, apiHash: string) =>
+    invoke<TelegramStatus>("telegram_configure", { apiId, apiHash }),
+  telegramRequestCode: (phone: string) => invoke<void>("telegram_request_code", { phone }),
+  telegramSignInCode: (code: string) => invoke<boolean>("telegram_sign_in_code", { code }),
+  telegramSignInPassword: (password: string) => invoke<void>("telegram_sign_in_password", { password }),
+  telegramDownloadMessage: (link: string) => invoke<DownloadItem>("telegram_download_message", { link }),
+  telegramSignOut: () => invoke<void>("telegram_sign_out"),
+  telegramForget: () => invoke<void>("telegram_forget"),
 
   hfContext: () => invoke<HfContext>("hf_context"),
   hfSearch: (query: string) => invoke<HfHit[]>("hf_search", { query }),
@@ -165,8 +192,9 @@ export const api = {
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
   batchFromFile: (path: string) => invoke<BatchInfo>("batch_from_file", { path }),
+  batchFromFiles: (paths: string[]) => invoke<BatchInfo>("batch_from_files", { paths }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
-  confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode }) =>
+  confirmBatch: (decision: { id: string; urls: string[]; entryIndexes?: number[]; saveDir?: string; mode: StartMode }) =>
     invoke<number>("confirm_batch", { decision }),
   cancelBatch: (id: string) => invoke<void>("cancel_batch", { id }),
 
@@ -175,12 +203,17 @@ export const api = {
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
   cancelVideo: (id: string) => invoke<void>("cancel_video", { id }),
+  probeGallery: (url: string) => invoke<GalleryPreview>("probe_gallery", { url }),
+  confirmGallery: (decision: { pageUrl: string; images: Pick<GalleryImage, "index" | "url">[]; saveDir?: string; mode: StartMode }) =>
+    invoke<number>("confirm_gallery", { decision }),
+  refreshGalleryItem: (id: string) => invoke<DownloadItem>("refresh_gallery_item", { id }),
   addStream: (stream: SniffedStream, pageUrl?: string, title?: string) =>
     invoke<DownloadItem>("add_stream", { args: { stream, pageUrl, title } }),
 
   inspectTorrent: (source: TorrentSource) => invoke<TorrentMeta>("inspect_torrent", { source }),
   readTorrentFile: (path: string) => invoke<TorrentSource>("read_torrent_file", { path }),
   openFile: (path: string) => invoke<void>("open_file", { path }),
+  mediaPreviewPath: (id: string) => invoke<string>("media_preview_path", { id }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   addTorrent: (args: {
     source: TorrentSource;

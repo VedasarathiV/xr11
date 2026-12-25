@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>xr11 — Free Open-Source Download Manager for Windows, Mac, Linux</title>
-<meta name="description" content="xr11 is a free, open-source download manager and accelerator for Windows, macOS and Linux: up to 32 connections per file, crash-safe resume, a browser extension, video, torrent and Hugging Face model downloads. No ads.">
+<meta name="description" content="xr11 is a free, open-source download manager and accelerator for Windows, macOS and Linux: up to 64 connections per file, crash-safe resume, a browser extension, video, torrent and Hugging Face model downloads. No ads.">
 <link rel="canonical" href="https://prismdl.site/">
 <!-- Search Console / Bing verification tags go here (see site/tools/SEO.md). -->
 <meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
@@ -15,7 +15,7 @@
 <meta property="og:site_name" content="xr11 Download Manager">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="xr11 — the free, open-source download manager">
-<meta property="og:description" content="Up to 32 connections per file, crash-safe resume, browser capture, video, torrent and Hugging Face model downloads. Windows · macOS · Linux. No ads, no tracking.">
+<meta property="og:description" content="Up to 64 connections per file, crash-safe resume, browser capture, video, torrent and Hugging Face model downloads. Windows · macOS · Linux. No ads, no tracking.">
 <meta property="og:url" content="https://prismdl.site/">
 <meta property="og:image" content="https://prismdl.site/og.png">
 <meta property="og:image:width" content="1200">
@@ -72,7 +72,7 @@
       "@id": "https://prismdl.site/#app",
       "name": "xr11 Download Manager",
       "alternateName": "xr11",
-      "description": "Free, open-source download manager and download accelerator for Windows, macOS and Linux. Splits each file across up to 32 connections, resumes after crashes, catches downloads from Chrome, Edge, Firefox and other browsers, and downloads videos, torrents and Hugging Face AI models.",
+      "description": "Free, open-source download manager and download accelerator for Windows, macOS and Linux. Splits each file across up to 64 connections, resumes after crashes, catches downloads from Chrome, Edge, Firefox and other browsers, and downloads videos, torrents and Hugging Face AI models.",
       "url": "https://prismdl.site/",
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Download manager",
@@ -91,7 +91,7 @@
         "https://prismdl.site/assets/img/hf-model-dark.webp"
       ],
       "featureList": [
-        "Up to 32 connections per file with dynamic segmentation",
+        "Up to 64 connections per file with dynamic segmentation",
         "Crash-safe resume of interrupted downloads",
         "Browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox",
         "Video and audio downloads from YouTube and other sites supported by yt-dlp (MP4 or MP3)",
@@ -173,7 +173,7 @@
       "name": "Does xr11 make downloads faster?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Often, yes. Many servers and mirrors limit the speed of each connection. xr11 works as a download accelerator: it splits a file across several connections (8 by default, up to 32), so in our test a 1 GiB file from such a server finished 15× faster than over a single connection. When a server doesn’t limit connections, a good downloader simply fills your line, and nothing beats the line itself: on a real ≈ 200 Mbit/s connection xr11, aria2c and curl all finished at the same speed. The benchmarks show both cases."
+        "text": "Often, yes. Many servers and mirrors limit the speed of each connection. xr11 works as a download accelerator: it splits a file across several connections (8 by default, configurable up to 64), so in our test a 1 GiB file from such a server finished 15× faster than over a single connection. When a server doesn’t limit connections, a good downloader simply fills your line, and nothing beats the line itself: on a real ≈ 200 Mbit/s connection xr11, aria2c and curl all finished at the same speed. The benchmarks show both cases."
       }
     },
     {
@@ -431,7 +431,7 @@
       <a class="hero-pill" href="#ai-models"><span class="tag">New</span> Download AI models from Hugging Face <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
       <p class="hero-title"><span class="line">One beam.</span> <span class="line grad-text">Many rays.</span></p>
       <h1 class="tagline" id="hero-title">The fast, free, open-source download manager for Windows, macOS and Linux.</h1>
-      <p class="sub">xr11 splits every file across up to 32 connections, catches downloads and videos straight from your browser, and picks up exactly where it left off — even after a crash.</p>
+      <p class="sub">Paste a link or click a download in your browser. xr11 speeds up large files, resumes after interruptions, and keeps every download in one searchable queue.</p>
       <div class="cta-row">
         <a class="btn btn-primary btn-xl" href="#download" data-dl-primary>
           <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
@@ -494,7 +494,7 @@
         <div class="stat-note">2 GiB from a local server in 2.0 s — no assembly step</div>
       </div>
       <div class="stat">
-        <div class="stat-num">32</div>
+        <div class="stat-num">64</div>
         <div class="stat-label">connections per file</div>
         <div class="stat-note">tuned automatically, with per-host limit detection</div>
       </div>
@@ -522,7 +522,7 @@
         <h3 class="h2">Every connection busy until the very last byte.</h3>
         <p class="lede">xr11 splits a file into segments and keeps them all moving. The moment a connection finishes, it takes over half of the largest range still left — so nothing sits idle. Servers that limit connections are detected and respected, and a stalled tail gets raced.</p>
         <ul class="checks">
-          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Up to 32 connections</strong> per file, with per-host memory and polite back-off.</span></li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Up to 64 connections</strong> per file, with per-host memory and polite back-off.</span></li>
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Writes straight into the final file</strong> — no slow “assembling” copy at the end.</span></li>
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Crash-safe resume:</strong> data is flushed to disk before progress is saved, and checked with ETag / Last-Modified when you resume.</span></li>
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>HTTP/1.1, HTTP/2, FTP/FTPS, HLS and DASH streams.</span></li>
@@ -893,15 +893,15 @@
         <h3 class="dl-os">Windows</h3>
         <p class="dl-req">Windows 10 or 11, 64-bit</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_x64-setup.exe" data-asset="win-setup">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="win-setup">
             <span class="t">Installer <span class="rec">Recommended</span></span>
             <span class="m" data-file>xr11_2.0.0_x64-setup.exe · 12.7 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_x64_en-US.msi" data-asset="win-msi">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="win-msi">
             <span class="t">MSI · all users</span>
             <span class="m" data-file>xr11_2.0.0_x64_en-US.msi · 18.1 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11-2.0.0-windows-x64-portable.zip" data-asset="win-zip">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="win-zip">
             <span class="t">Portable · no install</span>
             <span class="m" data-file>xr11-2.0.0-windows-x64-portable.zip · 17.4 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
@@ -915,11 +915,11 @@
         <h3 class="dl-os">macOS</h3>
         <p class="dl-req">macOS 11 Big Sur or later</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_aarch64.dmg" data-asset="mac-arm">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="mac-arm">
             <span class="t">Apple Silicon <span class="rec" data-rec="mac-arm">M1 – M4</span></span>
             <span class="m" data-file>xr11_2.0.0_aarch64.dmg · 18.0 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_x64.dmg" data-asset="mac-x64">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="mac-x64">
             <span class="t">Intel</span>
             <span class="m" data-file>xr11_2.0.0_x64.dmg · 19.3 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
@@ -934,15 +934,15 @@
         <h3 class="dl-os">Linux</h3>
         <p class="dl-req">x86-64 · deb, rpm or AppImage</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_amd64.deb" data-asset="deb">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="deb">
             <span class="t">Debian, Ubuntu, Mint</span>
             <span class="m" data-file>xr11_2.0.0_amd64.deb · 20.0 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11-2.0.0-1.x86_64.rpm" data-asset="rpm">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="rpm">
             <span class="t">Fedora, openSUSE, RHEL</span>
             <span class="m" data-file>xr11-2.0.0-1.x86_64.rpm · 20.0 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/xr11_2.0.0_amd64.AppImage" data-asset="appimage">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="appimage">
             <span class="t">AppImage · any distro</span>
             <span class="m" data-file>xr11_2.0.0_amd64.AppImage · 98.7 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
@@ -965,7 +965,7 @@
       <article class="tile reveal d1">
         <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></div>
         <h3 class="h3">Verify your download</h3>
-        <p>Every release ships <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/SHA256SUMS.txt" data-asset="sums">SHA256SUMS.txt</a>. Compare it with the hash of your file:</p>
+        <p>Every release ships <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest" data-asset="sums">SHA256SUMS.txt</a>. Compare it with the hash of your file:</p>
         <div class="code"><pre><span class="c"># Windows (PowerShell)</span>
 Get-FileHash .\xr11_*_x64-setup.exe
 <span class="c"># macOS</span>
@@ -1272,9 +1272,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
       <details class="acc"><summary>Is xr11 an alternative to IDM (Internet Download Manager)?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>For the workflows people use IDM for — yes: dynamic multi-connection downloads, a browser “download this” window, video grabbing, categories, queues with schedules, a site grabber, a speed limiter and batch downloads. xr11 is free, open source and runs on Windows, macOS and Linux. It’s a clean-room implementation and isn’t affiliated with Internet Download Manager, and we haven’t benchmarked IDM yet (see <a href="#benchmarks">Benchmarks</a>). More in <a href="/idm-alternative/">xr11 as an IDM alternative</a>.</p></div></details>
       <details class="acc"><summary>Does xr11 make downloads faster?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-        <div class="acc-body"><p>Often, yes. Many servers and mirrors limit the speed of each connection. xr11 works as a download accelerator: it splits a file across several connections (8 by default, up to 32), so in our test a 1 GiB file from such a server finished 15× faster than over a single connection.</p><p>When a server doesn’t limit connections, a good downloader simply fills your line, and nothing beats the line itself: on a real ≈ 200 Mbit/s connection xr11, aria2c and curl all finished at the same speed. The <a href="#benchmarks">benchmarks</a> show both cases.</p></div></details>
+        <div class="acc-body"><p>Often, yes. Many servers and mirrors limit the speed of each connection. xr11 works as a download accelerator: it splits a file across several connections (8 by default, configurable up to 64), so in our test a 1 GiB file from such a server finished 15× faster than over a single connection.</p><p>When a server doesn’t limit connections, a good downloader simply fills your line, and nothing beats the line itself: on a real ≈ 200 Mbit/s connection xr11, aria2c and curl all finished at the same speed. The <a href="#benchmarks">benchmarks</a> show both cases.</p></div></details>
       <details class="acc"><summary>Can it resume broken or interrupted downloads?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Yes. Pause, close the laptop, lose the connection or the power: xr11 writes data to disk before it saves its progress, so it continues from the last byte it safely wrote. On resume it checks the file’s size, ETag and Last-Modified with the server, so a file that changed in the meantime is never stitched together from two versions. The Download window shows whether a server supports resuming before you start.</p></div></details>
+      <details class="acc"><summary>Can xr11 download files from Telegram?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Public HTTP(S) links shared in Telegram work: copy the link into <em>Add URL</em>, or open it in a connected browser and choose <em>Download with xr11</em>. Telegram Desktop’s private attachments and Telegram Web’s temporary <code>blob:</code> downloads stay with Telegram because they do not expose a stable file URL for xr11 to fetch.</p></div></details>
       <details class="acc"><summary>Which sites can it download videos from?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Every site yt-dlp supports — more than a thousand, including YouTube, Vimeo, Twitch, X, Instagram, TikTok, Reddit and SoundCloud. Pick MP4 in the quality you want (up to 8K HDR) or just the MP3, with subtitles, chapters and SponsorBlock. xr11 installs yt-dlp, ffmpeg and deno for you, verifies them by SHA-256 and keeps yt-dlp updated. Only download content you have the right to.</p></div></details>
       <details class="acc"><summary>Does xr11 download torrents and magnet links?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>

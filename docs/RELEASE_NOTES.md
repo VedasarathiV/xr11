@@ -1,6 +1,6 @@
 # xr11 2.0.0 — Every download, ruled.
 
-A fast, open-source download manager for **Windows, macOS and Linux**: up to 32 parallel
+A fast, open-source download manager for **Windows, macOS and Linux**: up to 64 parallel
 connections per download, browser capture, video/audio downloads, torrents, queues with
 schedules, AI model files, and a media Tools window. No ads, no accounts, no telemetry.
 

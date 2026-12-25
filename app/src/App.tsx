@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { MenuHost } from "./components/MenuHost";
 import { ToastHost } from "./components/ToastHost";
 import { TooltipHost } from "./components/TooltipHost";
-import { setLanguage, t } from "./lib/i18n";
+import { setLanguage, t, useCatalogRevision } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
 import { api } from "./lib/api";
@@ -16,6 +16,7 @@ const CaptureWindow = lazy(() => import("./windows/CaptureWindow"));
 const AddUrlWindow = lazy(() => import("./windows/AddUrlWindow"));
 const BatchWindow = lazy(() => import("./windows/BatchWindow"));
 const VideoWindow = lazy(() => import("./windows/VideoWindow"));
+const GalleryWindow = lazy(() => import("./windows/GalleryWindow"));
 const TorrentWindow = lazy(() => import("./windows/TorrentWindow"));
 const CompleteWindow = lazy(() => import("./windows/CompleteWindow"));
 const DetailsWindow = lazy(() => import("./windows/DetailsWindow"));
@@ -35,6 +36,8 @@ function View({ route }: { route: Route }) {
       return <BatchWindow id={route.id} />;
     case "video":
       return <VideoWindow id={route.id} />;
+    case "gallery":
+      return <GalleryWindow id={route.id} />;
     case "torrent":
       return <TorrentWindow source={route.source} />;
     case "complete":
@@ -53,6 +56,7 @@ function View({ route }: { route: Route }) {
 }
 
 export function App() {
+  useCatalogRevision();
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const ready = useApp((s) => s.ready);
   const reduced = useApp((s) => s.settings?.appearance.motion);

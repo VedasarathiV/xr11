@@ -8,17 +8,8 @@
 // Plural entries are picked with Intl.PluralRules by the `count` variable; `en.json` holds the
 // English plural forms. `i18n.test.ts` checks that every catalog covers every key the code uses.
 
-import { createElement, Fragment, type ReactNode } from "react";
-import ar from "../locales/ar.json";
-import cs from "../locales/cs.json";
-import de from "../locales/de.json";
+import { createElement, Fragment, useSyncExternalStore, type ReactNode } from "react";
 import en from "../locales/en.json";
-import es from "../locales/es.json";
-import fr from "../locales/fr.json";
-import id from "../locales/id.json";
-import it from "../locales/it.json";
-import turkish from "../locales/tr.json";
-import zh from "../locales/zh.json";
 
 export type PluralEntry = Partial<Record<Intl.LDMLPluralRule, string>>;
 export type Catalog = Record<string, string | PluralEntry>;
@@ -39,7 +30,48 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, cs, de, es, fr, id, it, tr: turkish, zh, ar };
+const english = en as Catalog;
+const catalogs: Partial<Record<Language, Catalog>> = { en: english };
+const loaders = import.meta.glob<Catalog>(["../locales/*.json", "!../locales/en.json"], { import: "default" });
+const pending = new Map<Language, Promise<Catalog>>();
+const catalogListeners = new Set<() => void>();
+let catalogRevision = 0;
+
+/** Loads one translation chunk on demand; English remains the immediate fallback. */
+export function loadCatalog(lang: Language): Promise<Catalog> {
+  const loaded = catalogs[lang];
+  if (loaded) return Promise.resolve(loaded);
+  const running = pending.get(lang);
+  if (running) return running;
+  const loader = loaders[`../locales/${lang}.json`];
+  if (!loader) return Promise.resolve(english);
+  const task = loader().then((catalog) => {
+    catalogs[lang] = catalog;
+    pending.delete(lang);
+    if (current === lang) {
+      catalogRevision += 1;
+      for (const listener of catalogListeners) listener();
+    }
+    return catalog;
+  }, (error: unknown) => {
+    pending.delete(lang);
+    throw error;
+  });
+  pending.set(lang, task);
+  return task;
+}
+
+/** Re-renders the app when its selected translation chunk finishes loading. */
+export function useCatalogRevision(): void {
+  useSyncExternalStore(
+    (listener) => {
+      catalogListeners.add(listener);
+      return () => catalogListeners.delete(listener);
+    },
+    () => catalogRevision,
+    () => catalogRevision,
+  );
+}
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar"];
@@ -74,6 +106,7 @@ export function setLanguage(setting: string | undefined): Language {
     current = lang;
     plurals = new Intl.PluralRules(lang);
   }
+  void loadCatalog(lang).catch(() => {});
   if (typeof document !== "undefined") {
     document.documentElement.lang = lang;
     document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr";
@@ -93,12 +126,12 @@ export function getLocale(): string {
 type Vars = Record<string, string | number>;
 
 function lookup(key: string, vars?: Vars): string {
-  const entry = CATALOGS[current][key] ?? CATALOGS.en[key] ?? key;
+  const entry = catalogs[current]?.[key] ?? english[key] ?? key;
   if (typeof entry === "string") return entry;
   const n = Number(vars?.count ?? 0);
   const form = entry[plurals.select(n)] ?? entry.other;
   // A language without this plural entry falls back to the English forms.
-  return form ?? (CATALOGS.en[key] as PluralEntry | undefined)?.[n === 1 ? "one" : "other"] ?? key;
+  return form ?? (english[key] as PluralEntry | undefined)?.[n === 1 ? "one" : "other"] ?? key;
 }
 
 /** The text for `key` in the current language, with `{name}` placeholders filled in. */

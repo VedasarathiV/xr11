@@ -565,8 +565,11 @@ mod platform {
                     ])
                 }
                 Browser::ChromeForTesting => (
+                    // Keep the user data directory's spaced name. Chrome 146+
+                    // uses a distinct compact path for host manifests; earlier
+                    // releases read the regular Chrome manifest directory.
                     base.join("Google/Chrome for Testing"),
-                    vec![nmh("Google/Chrome for Testing")],
+                    vec![nmh("Google/ChromeForTesting"), nmh("Google/Chrome")],
                 ),
                 Browser::Chromium => (base.join("Chromium"), vec![nmh("Chromium")]),
                 Browser::Edge => (base.join("Microsoft Edge"), vec![nmh("Microsoft Edge")]),
@@ -960,6 +963,36 @@ mod tests {
             let _ =
                 winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey_all(&unique);
         }
+    }
+
+    /// Chrome 146+ uses the compact `ChromeForTesting` directory on macOS.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn chrome_for_testing_uses_current_macos_native_messaging_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::create_dir_all(&home).unwrap();
+        fs::write(&host, b"").unwrap();
+        let loc = Locations {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        let mut opts = RegisterOptions::new(&host);
+        opts.browsers = vec![Browser::ChromeForTesting];
+        opts.locations = loc.clone();
+        let st = register(&opts).unwrap();
+        assert!(st[0].registered && st[0].points_to_this_host, "{st:?}");
+        assert!(home
+            .join("Library/Application Support/Google/ChromeForTesting/NativeMessagingHosts/com.xr11.host.json")
+            .exists());
+        assert!(
+            home.join(
+                "Library/Application Support/Google/Chrome/NativeMessagingHosts/com.xr11.host.json"
+            )
+            .exists()
+        );
+        unregister(&[Browser::ChromeForTesting], &loc).unwrap();
     }
 
     /// Waterfox gets the Firefox manifest (and Firefox's extension IDs) in its own dir on

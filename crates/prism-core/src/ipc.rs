@@ -20,6 +20,13 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// Something that answers browser messages (implemented by the manager).
 pub trait IpcHandler: Send + Sync + 'static {
     fn handle(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value>;
+
+    /// Requests from the local CLI and MCP server; kept off the browser message route.
+    fn control(&self, _message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+        Box::pin(async {
+            serde_json::json!({"ok": false, "error": {"code": "unsupported", "message": "not supported"}})
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,6 +66,7 @@ impl IpcServer {
         let app = Router::new()
             .route("/v1/health", get(health))
             .route("/v1/message", post(message))
+            .route("/v1/control", post(control))
             .with_state(state);
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {
@@ -170,6 +178,20 @@ async fn message(
     (StatusCode::OK, Json(reply))
 }
 
+async fn control(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if !authorized(&state, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"ok": false, "error": "unauthorized"})),
+        );
+    }
+    (StatusCode::OK, Json(state.handler.control(body).await))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,6 +200,10 @@ mod tests {
     impl IpcHandler for Echo {
         fn handle(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
             Box::pin(async move { serde_json::json!({"ok": true, "echo": message["type"]}) })
+        }
+
+        fn control(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+            Box::pin(async move { serde_json::json!({"ok": true, "control": message["type"]}) })
         }
     }
 
@@ -211,6 +237,26 @@ mod tests {
             .unwrap();
         assert_eq!(ok["echo"], "hello");
         assert_eq!(ok["id"], 7);
+
+        let control_url = format!("http://127.0.0.1:{}/v1/control", info.port);
+        let denied = client
+            .post(&control_url)
+            .json(&serde_json::json!({"type": "list"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), 401);
+        let controlled: serde_json::Value = client
+            .post(&control_url)
+            .bearer_auth(&info.token)
+            .json(&serde_json::json!({"type": "list"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(controlled["control"], "list");
         drop(server);
         assert!(!file.exists());
     }

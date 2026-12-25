@@ -1,0 +1,23 @@
+[package]
+name = "prism-telegram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Local Telegram attachment connector for xr11"
+
+[dependencies]
+chacha20poly1305 = "0.10.1"
+getrandom = "0.3"
+grammers-client = { version = "0.12.0", default-features = false, features = ["fs"] }
+grammers-mtsender = "0.12.0"
+grammers-session = { version = "0.12.0", default-features = false, features = ["serde"] }
+mime_guess = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

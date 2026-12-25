@@ -5,17 +5,17 @@ import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Swit
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
-import { api, type IntegrationStatus, type ToolStatus } from "../../lib/api";
-import { formatDate } from "../../lib/format";
+import { api, onAppEvent, type IntegrationStatus, type TelegramProgress, type TelegramStatus, type ToolStatus } from "../../lib/api";
+import { formatBytes, formatDate } from "../../lib/format";
 import { LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { kbd } from "../../lib/keys";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Settings } from "../../lib/types";
+import type { HostProfile, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
+import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 
 export const SECTIONS: { id: string; label: string; icon: IconName; group?: boolean }[] = [
@@ -28,12 +28,14 @@ export const SECTIONS: { id: string; label: string; icon: IconName; group?: bool
   { id: "capture", label: tk("File types & capture"), icon: "filter", group: true },
   { id: "categories", label: tk("Categories"), icon: "all" },
   { id: "browser", label: tk("Browser integration"), icon: "browser" },
+  { id: "telegram", label: tk("Telegram"), icon: "download", group: true },
   { id: "video", label: tk("Video & streams"), icon: "video" },
   { id: "scheduler", label: tk("Scheduler"), icon: "scheduler" },
   { id: "sounds", label: tk("Notifications & sounds"), icon: "bell", group: true },
   { id: "security", label: tk("Security & antivirus"), icon: "shield" },
   { id: "advanced", label: tk("Advanced"), icon: "options" },
   { id: "shortcuts", label: tk("Keyboard shortcuts"), icon: "list" },
+  { id: "automation", label: tk("MCP & CLI"), icon: "file-code" },
   { id: "about", label: tk("About xr11"), icon: "info" },
 ];
 
@@ -266,7 +268,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Connections per download")} hint={t("xr11 splits files into this many segments (work-stealing keeps all busy)")}>
               <NumberField value={s.downloads.defaultConnections} min={1} max={s.downloads.maxConnections} label={t("Connections per download")} onCommit={(v) => save({ downloads: { defaultConnections: v } })} width={90} />
             </Row>
-            <Row title={t("Maximum connections")}>
+            <Row title={t("Maximum connections")} hint={t("The upper cap for one download; a server may allow fewer.")}>
               <NumberField value={s.downloads.maxConnections} min={1} max={64} label={t("Maximum connections")} onCommit={(v) => save({ downloads: { maxConnections: v } })} width={90} />
             </Row>
             <Row title={t("Retries before failing")} hint={t("Exponential back-off up to 30 s between attempts")}>
@@ -279,33 +281,36 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       );
     case "connection":
       return (
-        <Group>
-          <Row title={t("HTTP version")} hint={t("HTTP/1.1 opens one TCP connection per segment — fastest for bulk transfers")}>
-            <Select
-              label={t("HTTP version")}
-              value={s.connection.httpVersion}
-              onChange={(v) => save({ connection: { httpVersion: v } })}
-              options={[
-                { value: "http1", label: "HTTP/1.1" },
-                { value: "auto", label: t("Automatic (HTTP/2)") },
-                { value: "http3", label: t("HTTP/3 (experimental)") },
-              ]}
-              width={210}
-            />
-          </Row>
-          <Row title={t("Connect timeout")}>
-            <NumberField value={s.connection.connectTimeoutSecs} min={1} max={300} suffix="s" label={t("Connect timeout")} onCommit={(v) => save({ connection: { connectTimeoutSecs: v } })} width={90} />
-          </Row>
-          <Row title={t("Read timeout")}>
-            <NumberField value={s.connection.readTimeoutSecs} min={1} max={600} suffix="s" label={t("Read timeout")} onCommit={(v) => save({ connection: { readTimeoutSecs: v } })} width={90} />
-          </Row>
-          <Row title={t("Connections per server")} hint={t("0 = no limit; xr11 also learns limits servers enforce")}>
-            <NumberField value={s.connection.maxConnectionsPerHost} min={0} max={64} label={t("Connections per server")} onCommit={(v) => save({ connection: { maxConnectionsPerHost: v } })} width={90} />
-          </Row>
-          <Row title={t("User agent")} hint={t("Empty = a current Chrome user agent")}>
-            <TextField value={s.connection.userAgent} onCommit={(v) => save({ connection: { userAgent: v } })} label={t("User agent")} mono placeholder={t("Default")} />
-          </Row>
-        </Group>
+        <>
+          <Group>
+            <Row title={t("HTTP version")} hint={t("HTTP/1.1 opens one TCP connection per segment — fastest for bulk transfers")}>
+              <Select
+                label={t("HTTP version")}
+                value={s.connection.httpVersion}
+                onChange={(v) => save({ connection: { httpVersion: v } })}
+                options={[
+                  { value: "http1", label: "HTTP/1.1" },
+                  { value: "auto", label: t("Automatic (HTTP/2)") },
+                  { value: "http3", label: t("HTTP/3 (experimental)") },
+                ]}
+                width={210}
+              />
+            </Row>
+            <Row title={t("Connect timeout")}>
+              <NumberField value={s.connection.connectTimeoutSecs} min={1} max={300} suffix="s" label={t("Connect timeout")} onCommit={(v) => save({ connection: { connectTimeoutSecs: v } })} width={90} />
+            </Row>
+            <Row title={t("Read timeout")}>
+              <NumberField value={s.connection.readTimeoutSecs} min={1} max={600} suffix="s" label={t("Read timeout")} onCommit={(v) => save({ connection: { readTimeoutSecs: v } })} width={90} />
+            </Row>
+            <Row title={t("Connections per server")} hint={t("0 = no limit; xr11 also learns limits servers enforce")}>
+              <NumberField value={s.connection.maxConnectionsPerHost} min={0} max={64} label={t("Connections per server")} onCommit={(v) => save({ connection: { maxConnectionsPerHost: v } })} width={90} />
+            </Row>
+            <Row title={t("User agent")} hint={t("Empty = a current Chrome user agent")}>
+              <TextField value={s.connection.userAgent} onCommit={(v) => save({ connection: { userAgent: v } })} label={t("User agent")} mono placeholder={t("Default")} />
+            </Row>
+          </Group>
+          <HostProfiles />
+        </>
       );
     case "proxy":
       return (
@@ -390,6 +395,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return <Categories />;
     case "browser":
       return <BrowserIntegration />;
+    case "telegram":
+      return <TelegramIntegration />;
     case "video":
       return <Video s={s} />;
     case "scheduler":
@@ -468,6 +475,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       );
     case "advanced":
       return <Advanced s={s} />;
+    case "automation":
+      return <Automation s={s} />;
     case "shortcuts":
       return <Shortcuts />;
     case "about":
@@ -477,9 +486,225 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
   }
 }
 
+function TelegramIntegration() {
+  const [status, setStatus] = useState<TelegramStatus | null>(null);
+  const [apiId, setApiId] = useState("");
+  const [apiHash, setApiHash] = useState("");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [codeRequested, setCodeRequested] = useState(false);
+  const [link, setLink] = useState("");
+  const [progress, setProgress] = useState<TelegramProgress | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const refresh = async () => setStatus(await api.telegramStatus());
+  useEffect(() => {
+    let alive = true;
+    void api.telegramStatus().then((next) => alive && setStatus(next), (reason) => alive && setError(String(reason)));
+    return () => { alive = false; };
+  }, []);
+
+  const run = async (action: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      after?.();
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveCredentials = () => {
+    const parsed = Number(apiId.trim());
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      setError(t("Enter the numeric API ID from my.telegram.org/apps."));
+      return;
+    }
+    void run(() => api.telegramConfigure(parsed, apiHash), () => setApiHash(""));
+  };
+
+  const download = async () => {
+    setBusy(true);
+    setError("");
+    setProgress({ downloaded: 0, size: null });
+    const stop = await onAppEvent<TelegramProgress>("telegram-progress", setProgress);
+    try {
+      await api.telegramDownloadMessage(link.trim());
+      setLink("");
+      setProgress(null);
+      toast(t("Telegram attachment added to downloads"), { kind: "success" });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setProgress(null);
+    } finally {
+      stop();
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <p className="lead">{t("Download attachments from Telegram message links. Your account and downloads stay on this device; xr11 does not send them to a cloud service.")}</p>
+      <Group title={t("Telegram account")}>
+        {!status?.configured && (
+          <>
+            <p className="hint">{t("Enter your Telegram API ID and API hash from my.telegram.org/apps. xr11 keeps these in your system credential store.")}</p>
+            <Row title={t("API ID")}>
+              <TextField value={apiId} onChange={setApiId} label={t("Telegram API ID")} placeholder={t("Numeric API ID")} mono />
+            </Row>
+            <Row title={t("API hash")}>
+              <TextField value={apiHash} onChange={setApiHash} type="password" label={t("Telegram API hash")} placeholder={t("32-character API hash")} mono />
+            </Row>
+            <Row title={t("Save credentials")}>
+              <button type="button" className="btn btn--primary" disabled={busy || !apiId.trim() || !apiHash.trim()} onClick={saveCredentials}>
+                {busy ? t("Saving…") : t("Save credentials")}
+              </button>
+            </Row>
+          </>
+        )}
+        {status?.configured && !status.authorized && !needsPassword && (
+          <>
+            <p className="hint">{t("Sign in with the phone number on your Telegram account. Telegram sends the login code to an official Telegram app or by SMS.")}</p>
+            <Row title={t("Phone number")}>
+              <TextField value={phone} onChange={setPhone} label={t("Telegram phone number")} placeholder={t("Include country code, e.g. +1…")} />
+            </Row>
+            <Row title={t("Send login code")}>
+              <button type="button" className="btn btn--primary" disabled={busy || !phone.trim()} onClick={() => void run(() => api.telegramRequestCode(phone), () => { setCode(""); setCodeRequested(true); })}>
+                {busy ? t("Sending…") : t("Send code")}
+              </button>
+            </Row>
+          </>
+        )}
+        {status?.configured && !status.authorized && !needsPassword && codeRequested && (
+          <Row title={t("Login code")}>
+            <TextField value={code} onChange={setCode} label={t("Telegram login code")} placeholder={t("Enter the code Telegram sent")} />
+            <button type="button" className="btn" disabled={busy || !code.trim()} onClick={() => void run(async () => {
+              const passwordRequired = await api.telegramSignInCode(code);
+              setNeedsPassword(passwordRequired);
+              if (!passwordRequired) {
+                setCode("");
+                setCodeRequested(false);
+              }
+            })}>{t("Continue")}</button>
+          </Row>
+        )}
+        {status?.configured && needsPassword && (
+          <Row title={t("Two-step verification password")}>
+            <TextField value={password} onChange={setPassword} type="password" label={t("Telegram two-step verification password")} />
+            <button type="button" className="btn btn--primary" disabled={busy || !password} onClick={() => void run(() => api.telegramSignInPassword(password), () => { setPassword(""); setNeedsPassword(false); })}>{t("Sign in")}</button>
+          </Row>
+        )}
+        {status?.authorized && (
+          <>
+            <Row title={t("Connected account")} hint={status.accountPhone ?? undefined}>
+              <strong>{status.accountName || t("Telegram account")}</strong>
+            </Row>
+            <Row title={t("Account actions")}>
+              <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.telegramSignOut(), () => { setNeedsPassword(false); setCodeRequested(false); })}>{t("Sign out")}</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.telegramForget(), () => { setApiId(""); setApiHash(""); setNeedsPassword(false); setCodeRequested(false); })}>{t("Forget account")}</button>
+            </Row>
+          </>
+        )}
+        {error && <p className="hint" role="alert">{error}</p>}
+      </Group>
+      {status?.authorized && (
+        <Group title={t("Download a Telegram attachment")}>
+          <p className="hint">{t("Paste a message link you can already open in Telegram. Public messages and private messages available to your signed-in account are supported. Invite links and protected media are not downloaded.")}</p>
+          <Row title={t("Message link")}>
+            <TextField value={link} onChange={setLink} label={t("Telegram message link")} placeholder="https://t.me/channel/123" />
+            <button type="button" className="btn btn--primary" disabled={busy || !link.trim()} onClick={() => void download()}>
+              <Icon name="download" size={14} /> {busy ? t("Downloading…") : t("Download attachment")}
+            </button>
+          </Row>
+          {progress && <Row title={t("Download progress")} hint={progress.size == null ? formatBytes(progress.downloaded) : `${formatBytes(progress.downloaded)} / ${formatBytes(progress.size)}`} />}
+        </Group>
+      )}
+      <p className="hint">{t("Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.")}</p>
+    </>
+  );
+}
+
+function HostProfiles() {
+  const [profiles, setProfiles] = useState<HostProfile[] | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void api.hostProfiles().then(
+      (next) => alive && setProfiles(next),
+      () => {
+        if (alive) {
+          setProfiles([]);
+          setLoadFailed(true);
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const forget = async (host: string) => {
+    setRemoving(host);
+    try {
+      await api.forgetHostProfile(host);
+      setProfiles((current) => current?.filter((profile) => profile.host !== host) ?? []);
+    } catch {
+      toast(t("Could not remove the saved server limit"), { kind: "error" });
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  return (
+    <>
+      <p className="lead">{t("When a server refuses extra connections, xr11 remembers the working cap for 24 hours. Future downloads to that host start at or below the cap.")}</p>
+      <Group title={t("Learned server limits")}>
+      {profiles === null ? (
+        <div className="srow"><span className="hint">{t("Checking…")}</span></div>
+      ) : loadFailed ? (
+        <div className="srow"><span className="hint">{t("Could not load saved server limits")}</span></div>
+      ) : profiles.length === 0 ? (
+        <div className="srow"><span className="hint">{t("No saved server limits")}</span></div>
+      ) : (
+        profiles.map((profile) => (
+          <div className="srow" key={profile.host}>
+            <Icon name="globe" size={18} className="text-tertiary" />
+            <div className="srow__txt">
+              <div className="srow__t1 ellipsis" title={profile.host}>{profile.host}</div>
+              <div className="srow__t2">
+                {t("Server allows {count} connections", { count: profile.connections })} · {t("Expires {date}", { date: formatDate(profile.expiresAtMs) })}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn--sm btn--ghost"
+              aria-label={`${t("Remove")} ${profile.host}`}
+              disabled={removing !== null}
+              onClick={() => void forget(profile.host)}
+            >
+              <Icon name="delete" size={14} /> {removing === profile.host ? t("Removing…") : t("Remove")}
+            </button>
+          </div>
+        ))
+      )}
+      </Group>
+    </>
+  );
+}
+
 // ---- sections with more logic -------------------------------------------------------
 
 const ACCENTS = [
+  ["amber", tk("Amber"), "#ffb454", "#9a4d00"],
   ["steel", tk("Blue"), "#0a84ff", "#0066cc"],
   ["graphite", tk("Graphite"), "#c6ccd4", "#2b323a"],
   ["jade", tk("Jade"), "#6fd0aa", "#0a6b50"],
@@ -547,7 +772,7 @@ function Appearance({ s }: { s: Settings }) {
       <Group title={t("Accent colour")}>
         <div className="accents">
           {ACCENTS.map(([id, label, dark, lightC]) => {
-            const on = (s.appearance.accent || "steel") === id;
+            const on = (s.appearance.accent || "amber") === id;
             return (
               <button key={id} type="button" className={`sw${on ? " on" : ""}`} aria-pressed={on} style={{ ["--c" as string]: light ? lightC : dark }} onClick={() => save({ appearance: { accent: id } })}>
                 <b>{on && <Icon name="check" size={16} strokeWidth={2.5} />}</b>
@@ -767,8 +992,8 @@ function Video({ s }: { s: Settings }) {
         {tool("ytDlp", "yt-dlp")}
         {tool("ffmpeg", "ffmpeg")}
         {tool("deno", t("Deno (YouTube signatures)"))}
-        <Row title={t("Keep yt-dlp updated automatically")}>
-          <Switch checked={s.video.autoUpdate} label={t("Auto-update yt-dlp")} onChange={(v) => save({ video: { autoUpdate: v } })} />
+        <Row title={t("Automatic tool downloads")} hint={t("When enabled, missing video tools download from their publishers. Off = install them here manually.")}>
+          <Switch checked={s.video.autoInstallTools} label={t("Download missing video tools automatically")} onChange={(v) => save({ video: { autoInstallTools: v } })} />
         </Row>
         <div className="srow srow--actions">
           <button type="button" className="btn" disabled={!!busy} onClick={() => run("ensure")}>
@@ -836,6 +1061,9 @@ function Video({ s }: { s: Settings }) {
         </Row>
         <Row title="ffmpeg" hint={t("Empty = managed / system")}>
           <TextField value={s.video.ffmpegPath} onCommit={(v) => save({ video: { ffmpegPath: v } })} label={t("ffmpeg path")} mono placeholder={t("Managed")} />
+        </Row>
+        <Row title="gallery-dl" hint={t("Empty = search PATH")}>
+          <TextField value={s.video.galleryDlPath} onCommit={(v) => save({ video: { galleryDlPath: v } })} label="gallery-dl path" mono placeholder="gallery-dl" />
         </Row>
       </Group>
     </>
@@ -942,6 +1170,66 @@ function Advanced({ s }: { s: Settings }) {
             {t("Start")}
           </button>
         </Row>
+      </Group>
+    </>
+  );
+}
+
+function CodeRow({ title, hint, code }: { title: string; hint?: string; code: string }) {
+  const copy = async () => {
+    if (await copyText(code)) toast(t("Copied"), { kind: "success", ms: 2200 });
+  };
+  return (
+    <div className="srow srow--code">
+      <div className="srow__txt">
+        <div className="srow__t1">{title}</div>
+        {hint && <div className="srow__t2">{hint}</div>}
+        <div className="codebox">
+          <pre className="codebox__text">{code}</pre>
+          <button type="button" className="btn btn--sm" onClick={() => void copy()}>
+            <Icon name="copy" size={14} /> {t("Copy")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Automation({ s }: { s: Settings }) {
+  const [host, setHost] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api.integrationStatus().then(
+      (status) => alive && setHost(status.hostPath ?? null),
+      () => undefined,
+    );
+    return () => { alive = false; };
+  }, []);
+  const program = host || "prism-native-host";
+  const shellProgram = program.includes(" ") ? JSON.stringify(program) : program;
+  const config = JSON.stringify({ mcpServers: { xr11: { command: program, args: ["mcp"] } } }, null, 2);
+  const examples = [
+    `${shellProgram} add https://example.com/file.zip --wait`,
+    `${shellProgram} list --status active`,
+    `${shellProgram} pause <download-id>`,
+    `${shellProgram} limit 2M`,
+  ].join("\n");
+  return (
+    <>
+      <p className="lead">{t("Local scripts and MCP clients can control xr11 after you enable access here.")}</p>
+      <Group>
+        <Toggle
+          title={t("Allow local scripts and AI agents")}
+          hint={t("They can add, inspect, pause and resume downloads. Removing an item keeps its file on disk.")}
+          value={s.automation?.enabled ?? false}
+          onChange={(enabled) => save({ automation: { enabled } })}
+        />
+      </Group>
+      <Group title={t("MCP configuration")}>
+        <CodeRow title={t("MCP client config")} hint={t("Paste this into an MCP client that supports stdio.")} code={config} />
+      </Group>
+      <Group title={t("Command line")}>
+        <CodeRow title={t("Example commands")} hint={program} code={examples} />
       </Group>
     </>
   );

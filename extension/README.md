@@ -235,9 +235,9 @@ e2e/                      Playwright end-to-end test, mock app, test site
 
 `npm run e2e` (needs `npm run build`, `cargo build -p prism-native-host --release`,
 `npx playwright install chromium`). It starts a mock app (writes `ipc.json` into a temp
-`PRISM_DATA_DIR`), registers the real host for Playwright's Chromium
-(`HKCU\Software\Chromium\NativeMessagingHosts\com.xr11.host` on Windows, temp manifest,
-backed up/restored afterwards), serves a local page, launches headless Chromium with the unpacked
+`PRISM_DATA_DIR`), registers the real host for Playwright's Chrome for Testing
+(`HKCU\Software\Chromium\NativeMessagingHosts\com.xr11.host` on Windows; a manifest inside
+the disposable browser profile on macOS/Linux), serves a local page, launches headless Chromium with the unpacked
 extension and checks: stable ID; `hello` over the native port; .zip click → `download` at the app
 with url/referrer/pageUrl/cookies/size/mime and the browser download cancelled+erased (prints
 click → app latency); Alt+click bypass; video button → sniffed stream `video`; video button on a
@@ -246,9 +246,8 @@ popup connected state, media list and "All videos"; app down → fail-open + `!`
 
 Env: `PRISM_E2E_HEADED=1`, `PRISM_HOST_EXE=…`, `PRISM_E2E_CHROME_PATH=…` (use a specific
 Chromium / Chrome-for-Testing binary; branded Chrome/Edge cannot side-load extensions any more),
-`PRISM_E2E_BROWSERS=chromium[,chrome]` (registry keys to register). Screenshots land in
-`e2e/artifacts/`. The registry part is Windows-only; on Linux/macOS register into the matching
-Chromium config dir.
+`PRISM_E2E_BROWSERS=chrome-for-testing` (the default) or another supported browser. Screenshots
+land in `e2e/artifacts/`.
 
 `node e2e/mock-app.mjs <dataDir>` runs the mock app standalone (prints every message) for manual
 testing with a real browser.

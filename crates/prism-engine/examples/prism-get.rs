@@ -119,8 +119,8 @@ async fn progress(h: DownloadHandle) {
                 "\nprobed: {} size={:?} resumable={} final_url={}",
                 p.file_name, p.size, p.resumable, p.final_url
             ),
-            DownloadEvent::ServerLimitDetected { connections } => {
-                eprintln!("\nserver connection limit detected: {connections}")
+            DownloadEvent::ServerLimitDetected { host, connections } => {
+                eprintln!("\nserver connection limit detected for {host}: {connections}")
             }
             DownloadEvent::Retrying {
                 reason,

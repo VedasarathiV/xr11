@@ -18,6 +18,13 @@ Every release also contains `SHA256SUMS.txt` so you can verify downloads.
 After installing the app, **install the browser extension** — that is what lets xr11 catch
 downloads and videos from your browser: [browser-extension.md](browser-extension.md).
 
+Instagram photo posts and other gallery-dl-supported pages can use the optional
+[gallery-dl](https://github.com/mikf/gallery-dl) extractor. Install it using its project
+instructions, then leave the gallery-dl path empty when it is on `PATH`, or set the executable
+path in **Settings → Video & streams → Custom tool paths**. Instagram photo posts open the image
+picker automatically; for other HTTPS pages, choose **Images** in the Add URL window. xr11 does
+not bundle gallery-dl. Instagram reels continue to use the video tools.
+
 ---
 
 ## Windows
@@ -50,7 +57,9 @@ the `data` folder next to it.
    * or open xr11 once, then **System Settings → Privacy & Security** → scroll down →
      **Open Anyway** next to "xr11 was blocked" → confirm with your password.
 
-   Updates installed from inside xr11 (it offers them by itself) don't need this again.
+   Automatic update checks are optional and off by default. If you choose to check and install
+   an update from inside xr11, that update comes directly from the signed GitHub release and does
+   not need this again.
 3. Optional but recommended for video downloads: `brew install ffmpeg` (xr11 can also fetch a
    verified ffmpeg build by itself — Settings → Video & streams → Check tools).
 
@@ -89,7 +98,9 @@ box; on GNOME install the *AppIndicator and KStatusNotifierItem Support* extensi
 ## Updating
 
 Install the newer version over the old one — your downloads, queues and settings are kept.
-yt-dlp (used for video sites) updates itself automatically in the background.
+Missing video tools are not downloaded automatically by default. Install them from **Settings →
+Video & streams → Install / repair tools**, or enable automatic tool downloads there. The tools
+come directly from their publishers; xr11 does not send your download history with those requests.
 
 ## Uninstalling
 

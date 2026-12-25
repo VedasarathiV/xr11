@@ -7,6 +7,8 @@
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
 mod capture;
+mod control;
+mod gallery;
 mod grab;
 mod jobs;
 mod peek;
@@ -16,6 +18,7 @@ pub use capture::{
     BatchDecision, CaptureDecision, NewItem, ONE_AT_A_TIME_QUEUE, StartMode, VideoDecision,
     VideoEntry,
 };
+pub use gallery::{GalleryDecision, GalleryImage, GalleryPreview, GallerySelection};
 pub use jobs::ItemDetails;
 pub(crate) use jobs::{engine_config, http_preference, proxy_config};
 pub use peek::{PeekProblem, ZipFile};
@@ -25,7 +28,7 @@ use crate::db::Db;
 use crate::events::*;
 use crate::model::*;
 use crate::paths;
-use crate::settings::Settings;
+use crate::settings::{MAX_CONNECTIONS_PER_DOWNLOAD, Settings};
 use anyhow::{Context, Result, anyhow};
 use jobs::{Job, JobOutcome};
 use parking_lot::Mutex;
@@ -38,7 +41,65 @@ use tokio::sync::{broadcast, mpsc};
 
 /// Number of speed samples kept per item for the details graph (1 sample / 500 ms).
 const SPEED_HISTORY: usize = 240;
+const HOST_LIMITS_KEY: &str = "learned-host-limits";
+const HOST_LIMIT_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+const MAX_SAVED_HOST_LIMITS: usize = 512;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct SavedHostLimit {
+    host: String,
+    connections: u32,
+    expires_at_ms: i64,
+}
+
+/// A server's learned connection cap shown in Settings.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostProfile {
+    pub host: String,
+    pub connections: u32,
+    pub expires_at_ms: i64,
+}
+
+fn read_host_limits(db: &Db) -> Result<Vec<SavedHostLimit>> {
+    let Some(text) = db.get_setting(HOST_LIMITS_KEY)? else {
+        return Ok(Vec::new());
+    };
+    match serde_json::from_str(&text) {
+        Ok(limits) => Ok(limits),
+        Err(e) => {
+            tracing::warn!("discarding invalid learned server limits: {e}");
+            db.set_setting(HOST_LIMITS_KEY, "[]")?;
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn write_host_limits(db: &Db, limits: &[SavedHostLimit]) -> Result<()> {
+    db.set_setting(HOST_LIMITS_KEY, &serde_json::to_string(limits)?)?;
+    Ok(())
+}
+
+fn load_host_limits(db: &Db, now: i64) -> Result<Vec<SavedHostLimit>> {
+    let mut limits = read_host_limits(db)?;
+    let original_len = limits.len();
+    limits.retain(|limit| {
+        !limit.host.is_empty()
+            && (1..=u32::from(MAX_CONNECTIONS_PER_DOWNLOAD)).contains(&limit.connections)
+            && limit.expires_at_ms > now
+    });
+    limits.sort_by_key(|limit| std::cmp::Reverse(limit.expires_at_ms));
+    let mut hosts = HashSet::new();
+    limits.retain(|limit| hosts.insert(limit.host.clone()));
+    limits.truncate(MAX_SAVED_HOST_LIMITS);
+    if limits.len() != original_len {
+        write_host_limits(db, &limits)?;
+    }
+    Ok(limits)
+}
+
+#[derive(Clone)]
 pub struct CoreOptions {
     pub data_dir: PathBuf,
     /// Start the browser IPC server (disabled in tests).
@@ -118,6 +179,8 @@ pub(crate) struct Inner {
     pub state: Mutex<State>,
     pub events: broadcast::Sender<CoreEvent>,
     pub engine: prism_engine::Engine,
+    /// Serializes learned host-limit persistence with scheduled expirations.
+    pub host_limit_storage: Mutex<()>,
     pub video: prism_video::VideoService,
     pub torrent: tokio::sync::OnceCell<prism_torrent::TorrentEngine>,
     pub queue_limiters: Mutex<HashMap<String, Arc<prism_engine::RateLimiter>>>,
@@ -256,6 +319,10 @@ impl Core {
         }
 
         let engine = prism_engine::Engine::new(jobs::engine_config(&settings));
+        let saved_host_limits = load_host_limits(&db, now_ms())?;
+        for limit in &saved_host_limits {
+            engine.set_host_limit(&limit.host, Some(limit.connections));
+        }
         let video = prism_video::VideoService::new(
             opts.data_dir.join("tools"),
             jobs::video_options(&settings),
@@ -293,6 +360,7 @@ impl Core {
             state: Mutex::new(state),
             events,
             engine,
+            host_limit_storage: Mutex::new(()),
             video,
             torrent: tokio::sync::OnceCell::new(),
             queue_limiters: Mutex::new(HashMap::new()),
@@ -316,6 +384,9 @@ impl Core {
         }));
         core.apply_runtime_settings();
         core.spawn_background(outcome_rx);
+        for limit in saved_host_limits {
+            core.schedule_host_limit_expiration(limit);
+        }
 
         if opts.ipc {
             let handler: Arc<dyn crate::ipc::IpcHandler> = Arc::new(core.clone());
@@ -416,6 +487,98 @@ impl Core {
             && self
                 .extension_version()
                 .is_some_and(|v| capture::version_older(&v, crate::APP_VERSION))
+    }
+
+    /// Current learned connection caps, including their expiry times.
+    pub fn host_profiles(&self) -> Result<Vec<HostProfile>> {
+        let _guard = self.0.host_limit_storage.lock();
+        Ok(load_host_limits(&self.0.db, now_ms())?
+            .into_iter()
+            .map(|limit| HostProfile {
+                host: limit.host,
+                connections: limit.connections,
+                expires_at_ms: limit.expires_at_ms,
+            })
+            .collect())
+    }
+
+    /// Removes one learned cap so future downloads can discover the host's current behavior.
+    pub fn forget_host_profile(&self, host: &str) -> Result<()> {
+        let host = host.trim();
+        if host.is_empty() {
+            return Err(anyhow!("Server host is empty"));
+        }
+        let _guard = self.0.host_limit_storage.lock();
+        let mut limits = load_host_limits(&self.0.db, now_ms())?;
+        limits.retain(|limit| limit.host != host);
+        write_host_limits(&self.0.db, &limits)?;
+        self.0.engine.set_host_limit(host, None);
+        Ok(())
+    }
+
+    /// Persists an origin's learned connection cap and schedules its expiry.
+    pub(crate) fn remember_host_limit(&self, host: &str, connections: u32) {
+        if host.is_empty() || connections == 0 {
+            return;
+        }
+        let _guard = self.0.host_limit_storage.lock();
+        let now = now_ms();
+        let mut limits = match load_host_limits(&self.0.db, now) {
+            Ok(limits) => limits,
+            Err(e) => {
+                tracing::warn!("could not read learned server limits: {e:#}");
+                return;
+            }
+        };
+        limits.retain(|limit| limit.host != host);
+        let saved = SavedHostLimit {
+            host: host.to_string(),
+            connections,
+            expires_at_ms: now.saturating_add(HOST_LIMIT_TTL_MS),
+        };
+        limits.push(saved.clone());
+        limits.sort_by_key(|limit| std::cmp::Reverse(limit.expires_at_ms));
+        limits.truncate(MAX_SAVED_HOST_LIMITS);
+        if let Err(e) = write_host_limits(&self.0.db, &limits) {
+            tracing::warn!(host, "could not save learned server limit: {e:#}");
+            return;
+        }
+        self.0.engine.set_host_limit(host, Some(connections));
+        drop(_guard);
+        self.schedule_host_limit_expiration(saved);
+    }
+
+    fn schedule_host_limit_expiration(&self, limit: SavedHostLimit) {
+        let remaining = limit.expires_at_ms.saturating_sub(now_ms()).max(0) as u64;
+        let weak = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            if remaining > 0 {
+                tokio::time::sleep(Duration::from_millis(remaining)).await;
+            }
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            let core = Core(inner);
+            let _guard = core.0.host_limit_storage.lock();
+            let mut limits = match read_host_limits(&core.0.db) {
+                Ok(limits) => limits,
+                Err(e) => {
+                    tracing::warn!(host = %limit.host, "could not read server limit at expiry: {e:#}");
+                    return;
+                }
+            };
+            if !limits
+                .iter()
+                .any(|saved| saved.host == limit.host && saved.expires_at_ms == limit.expires_at_ms)
+            {
+                return;
+            }
+            limits.retain(|saved| saved.host != limit.host && saved.expires_at_ms > now_ms());
+            if let Err(e) = write_host_limits(&core.0.db, &limits) {
+                tracing::warn!(host = %limit.host, "could not expire server limit: {e:#}");
+            }
+            core.0.engine.set_host_limit(&limit.host, None);
+        });
     }
 
     pub fn ipc_port(&self) -> Option<u16> {
@@ -591,8 +754,7 @@ impl Core {
             return Err(anyhow!("Pause the download before renaming or moving it"));
         }
         // Moving/renaming a finished file moves it on disk too (never over another file).
-        if current.status == Status::Completed && (name_patch.is_some() || dir_patch.is_some())
-        {
+        if current.status == Status::Completed && (name_patch.is_some() || dir_patch.is_some()) {
             let from = current.path();
             let to_dir = dir_patch.clone().unwrap_or(current.save_dir.clone());
             let to_name = name_patch.clone().unwrap_or(current.file_name.clone());
@@ -618,6 +780,14 @@ impl Core {
         }
         let limit = patch.speed_limit;
         let connections = patch.connections;
+        let connection_cap = self
+            .0
+            .state
+            .lock()
+            .settings
+            .downloads
+            .max_connections
+            .clamp(1, MAX_CONNECTIONS_PER_DOWNLOAD);
         let updated = self
             .with_item(id, |item| {
                 if let Some(v) = name_patch {
@@ -636,7 +806,7 @@ impl Core {
                     item.queue_id = v;
                 }
                 if let Some(v) = patch.connections {
-                    item.connections = v.clamp(1, 32);
+                    item.connections = v.clamp(1, connection_cap);
                 }
                 if let Some(v) = patch.speed_limit {
                     item.speed_limit = v;
@@ -699,7 +869,7 @@ impl Core {
     /// "Ask" conflict handling at start time: the file is there and nothing said
     /// overwrite — hold the item paused with a notification instead of starting.
     /// Resuming a held item means "keep both" (the engine picks a fresh name).
-    fn hold_for_conflict(&self, item: &DownloadItem) -> bool {
+    pub(crate) fn hold_for_conflict(&self, item: &DownloadItem) -> bool {
         const HOLD_MESSAGE: &str = "A file with this name already exists.";
         if self.settings().downloads.conflict != crate::settings::ConflictAction::Ask {
             return false;
@@ -752,6 +922,12 @@ impl Core {
                 .ok_or_else(|| anyhow!("unknown item"))?
         };
         if item.trashed || item.status == Status::Completed {
+            return Ok(());
+        }
+        // Telegram jobs are owned by the desktop shell because their client/session lives
+        // there. Queue admission still marks them Queued; the shell admits them alongside
+        // regular jobs when capacity is available.
+        if item.kind == ItemKind::Telegram {
             return Ok(());
         }
         // "Ask when the file exists": never start over one — hold paused with a
@@ -1073,13 +1249,13 @@ impl Core {
                             || p.fraction != last.fraction
                             || p.downloaded.saturating_sub(last.downloaded) >= 65_536
                             || last.downloaded.saturating_sub(p.downloaded) >= 65_536
-                            || p.speed.abs_diff(last.speed)
-                                >= (last.speed / 10).max(4096)
+                            || p.speed.abs_diff(last.speed) >= (last.speed / 10).max(4096)
                             || at.elapsed() >= std::time::Duration::from_secs(1)
                     }
                 };
                 if send {
-                    st.last_progress.insert(id.clone(), (p.clone(), std::time::Instant::now()));
+                    st.last_progress
+                        .insert(id.clone(), (p.clone(), std::time::Instant::now()));
                     st.dirty.insert(id.clone());
                     out.push(p);
                 }
@@ -1611,5 +1787,58 @@ fn remove_partial_files(item: &DownloadItem) {
     let _ = std::fs::remove_dir_all(PathBuf::from(side));
     if item.kind == ItemKind::Video {
         let _ = std::fs::remove_dir_all(jobs::video_temp_dir(item));
+    }
+}
+
+#[cfg(test)]
+mod host_limit_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn learned_host_limit_is_restored_after_core_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = CoreOptions {
+            data_dir: dir.path().to_path_buf(),
+            ipc: false,
+            clipboard: false,
+        };
+        let first = Core::start(opts.clone()).await.unwrap();
+        first.remember_host_limit("files.example.test:443", 3);
+        assert_eq!(first.0.engine.host_limits()[0].connections, 3);
+        first.shutdown().await;
+        drop(first);
+
+        let second = Core::start(opts).await.unwrap();
+        let limits = second.0.engine.host_limits();
+        assert_eq!(limits.len(), 1);
+        assert_eq!(limits[0].host, "files.example.test:443");
+        assert_eq!(limits[0].connections, 3);
+        second.shutdown().await;
+    }
+
+    #[test]
+    fn expired_host_limits_are_removed_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("test.db")).unwrap();
+        let expired = SavedHostLimit {
+            host: "expired.example.test".into(),
+            connections: 2,
+            expires_at_ms: now_ms() - 1,
+        };
+        write_host_limits(&db, &[expired]).unwrap();
+        assert!(load_host_limits(&db, now_ms()).unwrap().is_empty());
+        assert_eq!(read_host_limits(&db).unwrap(), Vec::<SavedHostLimit>::new());
+    }
+
+    #[test]
+    fn malformed_host_limits_are_reset_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("test.db")).unwrap();
+        db.set_setting(HOST_LIMITS_KEY, "not-json").unwrap();
+        assert!(load_host_limits(&db, now_ms()).unwrap().is_empty());
+        assert_eq!(
+            db.get_setting(HOST_LIMITS_KEY).unwrap().as_deref(),
+            Some("[]")
+        );
     }
 }

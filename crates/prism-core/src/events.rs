@@ -17,6 +17,17 @@ pub enum CaptureSource {
     Grabber,
 }
 
+/// An existing download with a matching source URL.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateDownload {
+    pub id: String,
+    pub file_name: String,
+    pub save_dir: PathBuf,
+    pub status: Status,
+    pub finished_at: Option<Timestamp>,
+}
+
 /// A download waiting for the user's decision in the "Download File" dialog.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +51,9 @@ pub struct CaptureInfo {
     pub probe_error: Option<String>,
     /// A file with this name already exists in `save_dir`.
     pub exists: bool,
+    /// An exact source URL already appears in another non-trashed download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<DuplicateDownload>,
     /// The server asked for credentials.
     pub needs_auth: bool,
     /// The probe came back as a web page: the file dialog should close itself, the video
@@ -52,6 +66,9 @@ pub struct CaptureInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchEntry {
+    /// Stable, 1-based position inside this batch.
+    #[serde(default)]
+    pub index: u32,
     pub url: String,
     pub file_name: String,
     pub size: Option<u64>,
@@ -183,7 +200,10 @@ pub enum CoreEvent {
     },
     /// Totals across running downloads (1 Hz): the status bar, sidebar and mini strip
     /// read this instead of reducing every progress row themselves.
-    Aggregate { active: usize, speed: u64 },
+    Aggregate {
+        active: usize,
+        speed: u64,
+    },
     /// The app should exit (post action "exit").
     ExitRequested,
 }

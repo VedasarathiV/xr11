@@ -13,7 +13,7 @@ use crate::request::ProxyConfig;
 pub struct EngineConfig {
     /// `User-Agent` used when the request does not specify one.
     pub user_agent: String,
-    /// Hard upper bound for connections per download (default 32).
+    /// Hard upper bound for connections per download (default 32, maximum 64).
     pub max_connections_cap: u8,
     /// Connections used when a request asks for 0 (default 8).
     pub default_connections: u8,

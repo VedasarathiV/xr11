@@ -171,16 +171,9 @@
     mac: { key: "mac-arm", name: "macOS", what: "Apple Silicon .dmg" },
     linux: { key: "appimage", name: "Linux", what: ".AppImage (any distro)" }
   };
-  // Direct links used until (or if) the GitHub API answers — clicking always downloads.
-  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/";
-  var FALLBACK_FILES = {
-    "win-setup": "xr11_2.0.0_x64-setup.exe",
-    "mac-arm": "xr11_2.0.0_aarch64.dmg",
-    "mac-x64": "xr11_2.0.0_x64.dmg",
-    "deb": "xr11_2.0.0_amd64.deb",
-    "rpm": "xr11-2.0.0-1.x86_64.rpm",
-    "appimage": "xr11_2.0.0_amd64.AppImage"
-  };
+  // Keep a useful fallback if GitHub's API is rate-limited or unreachable. A release page
+  // stays valid across versions; a guessed direct asset name can silently become stale.
+  var RELEASES_LATEST = GH + "/releases/latest";
 
   var ASSETS = {
     "win-setup": /_x64-setup\.exe$/i,
@@ -226,7 +219,7 @@
       }
       label.textContent = "Download for " + c.name;
       var asset = release && findAsset(release, c.key);
-      a.setAttribute("href", asset ? asset.browser_download_url : FALLBACK_DL + FALLBACK_FILES[c.key]);
+      a.setAttribute("href", asset ? asset.browser_download_url : RELEASES_LATEST);
     });
     if (!meta) return;
     meta.textContent = "";

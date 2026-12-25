@@ -1,28 +1,31 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
-import { handleDrop } from "../lib/drop";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { handleDrop, handleDroppedPaths } from "../lib/drop";
 import { win } from "../lib/win";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { api } from "../lib/api";
+import { api, inTauri, onCoreEvent } from "../lib/api";
 import { t } from "../lib/i18n";
+import { canRetryFailure } from "../lib/present";
 import { useApp } from "../lib/store";
 import { attempt, toast, useUi } from "../lib/ui";
-import { BottomPane } from "./BottomPane";
-import { CommandPalette } from "./CommandPalette";
-import { useWhatsNew } from "./sheets/WhatsNewSheet";
 import { ConnectBanner } from "./BrowserConnect";
-import { Dialogs } from "./dialogs/Dialogs";
 import { DownloadTable } from "./DownloadTable";
-import { Onboarding } from "./Onboarding";
 import { PostActionBanner } from "./PostActionBanner";
-import { Sheets } from "./Sheets";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { UpdateBanner } from "./UpdateBanner";
 import { Toolbar } from "./Toolbar";
 import { listIds } from "./useListing";
+import { useWhatsNew } from "./useWhatsNew";
+
+const BottomPane = lazy(() => import("./BottomPane").then(({ BottomPane }) => ({ default: BottomPane })));
+const CommandPalette = lazy(() => import("./CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })));
+const Dialogs = lazy(() => import("./dialogs/Dialogs").then(({ Dialogs }) => ({ default: Dialogs })));
+const MediaLibraryView = lazy(() => import("./MediaLibraryView").then(({ MediaLibraryView }) => ({ default: MediaLibraryView })));
+const Onboarding = lazy(() => import("./Onboarding").then(({ Onboarding }) => ({ default: Onboarding })));
+const Sheets = lazy(() => import("./Sheets").then(({ Sheets }) => ({ default: Sheets })));
 
 const isTyping = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
@@ -33,15 +36,46 @@ export function MainWindow() {
   const bottomOpen = useUi((s) => s.bottomOpen);
   const bottomHeight = useUi((s) => s.bottomHeight);
   const dragOver = useUi((s) => s.dragOver);
+  const sheetOpen = useUi((s) => s.sheet !== null);
+  const dialogOpen = useUi((s) => s.dialog !== null);
+  const paletteOpen = useUi((s) => s.paletteOpen);
+  const view = useApp((s) => s.view);
+  const hasSelection = useApp((s) => s.selection.length > 0);
+  const onboardingOpen = useApp((s) => s.settings?.onboardingDone === false);
+  const [paletteLoaded, setPaletteLoaded] = useState(paletteOpen);
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const detailsOpen = bottomOpen && !compact;
+
+  // Load the palette on first use, then keep it mounted so its search state survives closing it.
+  useEffect(() => {
+    if (paletteOpen) setPaletteLoaded(true);
+  }, [paletteOpen]);
 
   useEffect(() => {
     // Shown after the first paint, unless xr11 started in the background (autostart) or
     // "Start minimized" is on: then it waits in the tray.
     const show = () => requestAnimationFrame(() => requestAnimationFrame(() => void win.show()));
     api.mainWindowStartsVisible().then((visible) => visible !== false && show(), show);
+  }, []);
+
+  // Native file drops expose paths through Tauri rather than the browser DataTransfer API.
+  useEffect(() => {
+    if (!inTauri) return;
+    let off: (() => void) | undefined;
+    let disposed = false;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
+      getCurrentWindow().onDragDropEvent((event) => {
+        if (event.payload.type === "drop") void handleDroppedPaths(event.payload.paths);
+      }),
+    ).then((unsubscribe) => {
+      if (disposed) unsubscribe();
+      else off = unsubscribe;
+    });
+    return () => {
+      disposed = true;
+      off?.();
+    };
   }, []);
 
   // Settings › General › "Remove downloads whose files were deleted": checked again whenever the
@@ -100,8 +134,12 @@ export function MainWindow() {
           <UpdateBanner />
           {!compact && <ConnectBanner onOpen={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })} />}
         </div>
-        <DownloadTable />
-        {!compact && <BottomPane />}
+        {view.kind === "library" ? (
+          <Suspense fallback={null}><MediaLibraryView /></Suspense>
+        ) : <DownloadTable />}
+        {!compact && detailsOpen && hasSelection && (
+          <Suspense fallback={null}><BottomPane /></Suspense>
+        )}
         <StatusBar />
       </main>
       <PostActionBanner />
@@ -118,10 +156,10 @@ export function MainWindow() {
           </motion.div>
         )}
       </AnimatePresence>
-      <Sheets />
-      <Dialogs />
-      <CommandPalette />
-      <Onboarding />
+      {sheetOpen && <Suspense fallback={null}><Sheets /></Suspense>}
+      {dialogOpen && <Suspense fallback={null}><Dialogs /></Suspense>}
+      {paletteLoaded && <Suspense fallback={null}><CommandPalette /></Suspense>}
+      {onboardingOpen && <Suspense fallback={null}><Onboarding /></Suspense>}
     </div>
   );
 }
@@ -157,9 +195,37 @@ function useGlobalShortcuts() {
 function useCoreNotifications() {
   useEffect(() => {
     let off: (() => void) | undefined;
-    void import("../lib/api").then(({ onCoreEvent }) =>
-      onCoreEvent((e) => {
-        if (e.type === "failed") toast(t("Download failed"), { kind: "error", body: `${e.payload.fileName}${e.payload.error ? ` — ${e.payload.error}` : ""}` });
+    void onCoreEvent((e) => {
+        if (e.type === "failed") {
+          const galleryImage = e.payload.category === "images" && e.payload.description.startsWith("Gallery image ");
+          toast(t("Download failed"), {
+            kind: "error",
+            body: `${e.payload.fileName}${e.payload.error ? ` — ${e.payload.error}` : ""}`,
+            ...(galleryImage
+              ? {
+                  action: {
+                    label: t("Refresh from source"),
+                    run: () => void attempt(api.refreshGalleryItem(e.payload.id), t("Could not restart the download")),
+                  },
+                }
+              : canRetryFailure(e.payload.error)
+              ? {
+                  action: {
+                    label: t("Retry"),
+                    run: () => void attempt(api.startItems([e.payload.id]), t("Could not restart the download")),
+                  },
+                }
+              : {}),
+          });
+        } else if (e.type === "completed" && !useApp.getState().settings?.general.showCompletionDialog && document.hasFocus()) {
+          const item = e.payload;
+          toast(t("Download complete"), {
+            kind: "success",
+            body: item.fileName,
+            action: { label: t("Show in folder"), run: () => void attempt(api.revealItem(item.id), t("Could not open the folder")) },
+            ms: 6500,
+          });
+        }
         else if (e.type === "queueFinished") toast(t("{name} finished", { name: e.payload.name }), { kind: "success" });
         else if (e.type === "notify") toast(e.payload.title, { body: e.payload.body });
         else if (e.type === "clipboardUrls" && e.payload.length)
@@ -168,8 +234,7 @@ function useCoreNotifications() {
             // The core opens the Download Links window for the batch itself (#37).
             action: { label: t("Download"), run: () => (e.payload.length > 1 ? void attempt(api.batchFromText(e.payload.join("\n")), t("Could not add the links")) : void actions.addUrl(e.payload[0])) },
           });
-      }).then((u) => (off = u)),
-    );
+      }).then((u) => (off = u));
     return () => off?.();
   }, []);
 }
