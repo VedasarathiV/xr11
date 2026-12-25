@@ -106,4 +106,6 @@ artifacts. Tagged releases publish after all four platform builds succeed.
 Without signing secrets the app gets an **ad-hoc signature** (`bundle.macOS.signingIdentity
 = "-"`), which Apple Silicon requires to launch at all. Gatekeeper still asks on first launch:
 right-click `xr11.app` → **Open** (or `xattr -dr com.apple.quarantine /Applications/xr11.app`).
-Add the `APPLE_*` secrets to the repository to get Developer-ID-signed, notarized DMGs.
+See [RELEASE_SIGNING.md](RELEASE_SIGNING.md) for the repository secret names required to get
+Developer-ID-signed, notarized DMGs. The release workflow now blocks tagged releases if those
+credentials are absent; manual branch builds remain available for CI and smoke checks.
