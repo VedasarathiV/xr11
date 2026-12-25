@@ -166,9 +166,13 @@ jobs:
           if ($null -eq $installer) { throw "NSIS setup executable not found." }
           $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "NSIS installer exited with code $($install.ExitCode)." }
-          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter "xr11.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $app) { throw "Installed xr11.exe was not found under the current user's Programs directory." }
-          node scripts/smoke-launch.mjs "$($app.FullName)"
+          $appPaths = @(
+            (Join-Path $env:LOCALAPPDATA "xr11\xr11.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\xr11\xr11.exe")
+          )
+          $appPath = $appPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $appPath) { throw "Installed xr11.exe was not found in the current-user NSIS install locations: $($appPaths -join ', ')." }
+          node scripts/smoke-launch.mjs "$appPath"
       - name: Smoke-test installed macOS app
         if: runner.os == 'macOS'
         shell: bash
