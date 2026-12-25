@@ -162,6 +162,12 @@ export async function videoOptions(
       notice = 'xr11 found no downloadable formats on this page.';
     } catch (e) {
       notice = noticeFor(e as NativeError);
+      // A listing/home page has no single video for xr11 to resolve. Do not turn unrelated
+      // player, promo or ad requests from that tab into download choices (the floating button
+      // would otherwise appear over a home-page preview and offer the wrong media).
+      if ((e as NativeError).code === 'not_a_video_page') {
+        return { source: 'probe', pageUrl, options: [], notice };
+      }
     }
   }
   const media = tab?.id !== undefined ? visibleMedia(await getTabMedia(tab.id)) : [];

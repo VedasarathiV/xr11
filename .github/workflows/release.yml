@@ -43,7 +43,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm ffmpeg xvfb
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -55,6 +55,61 @@ jobs:
           npm ci --prefix extension
       - name: Build extension
         run: npm run build --prefix extension
+      - name: Require Windows signing credentials for tagged releases
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw "Tagged releases require WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD GitHub secrets."
+          }
+      - name: Require Apple signing and notarization credentials for tagged releases
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!v}" ]]; then
+              echo "Tagged releases require all APPLE_* signing and notarization secrets; missing $v" >&2
+              exit 1
+            fi
+          done
+      - name: Import Windows signing certificate
+        id: import-windows-cert
+        if: runner.os == 'Windows'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -and [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            Write-Host "Windows code signing is not configured; this non-tagged build will be unsigned."
+            exit 0
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw "Both WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD must be configured."
+          }
+          $certificatePath = Join-Path $env:RUNNER_TEMP "xr11-signing.pfx"
+          try {
+            $encoded = $env:WINDOWS_CERTIFICATE -replace '\s', ''
+            [System.IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($encoded))
+            $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $certificates = @(Import-PfxCertificate -FilePath $certificatePath -CertStoreLocation Cert:\CurrentUser\My -Password $password)
+            $certificate = $certificates | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+            if ($null -eq $certificate) { throw "No private-key certificate was imported from WINDOWS_CERTIFICATE." }
+            "WINDOWS_CERTIFICATE_THUMBPRINT=$($certificate.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "thumbprint=$($certificate.Thumbprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } finally {
+            Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+          }
       - name: Build sidecar
         run: node scripts/build-sidecar.mjs --target ${{ matrix.target }}
       - name: Build app
@@ -70,6 +125,7 @@ jobs:
           # Signs the in-app update bundles (.sig files next to them).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         shell: bash
         run: |
           # Unset secrets that are not configured: an empty APPLE_CERTIFICATE would make the
@@ -88,7 +144,72 @@ jobs:
           if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
             BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           fi
+          if [[ -n "${WINDOWS_CERTIFICATE_THUMBPRINT:-}" ]]; then
+            WINDOWS_CONFIG=$(node -e 'console.log(JSON.stringify({bundle:{windows:{certificateThumbprint:process.env.WINDOWS_CERTIFICATE_THUMBPRINT,digestAlgorithm:"sha256",timestampUrl:process.env.WINDOWS_TIMESTAMP_URL||"http://timestamp.digicert.com"}}))')
+            BUILD_ARGS+=(--config "$WINDOWS_CONFIG")
+          fi
           npx "${BUILD_ARGS[@]}"
+      - name: Smoke-test installed Linux package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB=$(find "target/${{ matrix.target }}/release/bundle/deb" -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$DEB"
+          sudo dpkg -i "$DEB"
+          xvfb-run --auto-servernum node scripts/smoke-launch.mjs /usr/bin/xr11
+      - name: Smoke-test installed Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "target/${{ matrix.target }}/release/bundle/nsis" -Filter "*-setup.exe" -File | Select-Object -First 1
+          if ($null -eq $installer) { throw "NSIS setup executable not found." }
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "NSIS installer exited with code $($install.ExitCode)." }
+          $appPaths = @(
+            (Join-Path $env:LOCALAPPDATA "xr11\xr11.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\xr11\xr11.exe")
+          )
+          $appPath = $appPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $appPath) { throw "Installed xr11.exe was not found in the current-user NSIS install locations: $($appPaths -join ', ')." }
+          node scripts/smoke-launch.mjs "$appPath"
+      - name: Smoke-test installed macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(find "target/${{ matrix.target }}/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -print -quit)
+          test -n "$DMG"
+          MOUNT="$RUNNER_TEMP/xr11-dmg"
+          APP="$RUNNER_TEMP/xr11.app"
+          mkdir -p "$MOUNT"
+          hdiutil attach "$DMG" -quiet -nobrowse -readonly -mountpoint "$MOUNT"
+          trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
+          ditto "$MOUNT/xr11.app" "$APP"
+          node scripts/smoke-launch.mjs "$APP/Contents/MacOS/xr11"
+      - name: Verify Windows Authenticode signatures
+        if: runner.os == 'Windows'
+        env:
+          EXPECTED_CERTIFICATE_THUMBPRINT: ${{ steps.import-windows-cert.outputs.thumbprint }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:EXPECTED_CERTIFICATE_THUMBPRINT)) {
+            Write-Host "No signing certificate configured; skipping Authenticode verification for this branch build."
+            exit 0
+          }
+          $bundleRoot = "target/${{ matrix.target }}/release/bundle"
+          $signedFiles = Get-ChildItem $bundleRoot -Recurse -File | Where-Object {
+            $_.Name -like "*-setup.exe" -or $_.Extension -eq '.msi'
+          }
+          if ($signedFiles.Count -ne 2) { throw "Expected the signed NSIS and MSI installers under $bundleRoot; found $($signedFiles.Count)." }
+          foreach ($file in $signedFiles) {
+            $signature = Get-AuthenticodeSignature -FilePath $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "Invalid Authenticode signature for $($file.Name): $($signature.Status)" }
+            if ($signature.SignerCertificate.Thumbprint -ine $env:EXPECTED_CERTIFICATE_THUMBPRINT) {
+              throw "Unexpected signing certificate on $($file.Name)."
+            }
+          }
+          Write-Host "Verified Authenticode signatures on $($signedFiles.Count) Windows installers."
       - name: Name the macOS update bundle per architecture
         if: runner.os == 'macOS'
         run: |
@@ -118,7 +239,7 @@ jobs:
             --updater "$UPDATER"
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: prism-${{ matrix.name }}
           path: |
@@ -132,7 +253,7 @@ jobs:
             target/${{ matrix.target }}/release/bundle/**/*.sig
             packaging/out/*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
           name: prism-extension
@@ -149,7 +270,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
       - name: Collect installers and checksums

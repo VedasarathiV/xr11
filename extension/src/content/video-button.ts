@@ -421,6 +421,9 @@ export class VideoButton {
     this.ensureHost();
     this.attachHost();
     this.current = v;
+    // The next video may not have a usable target. Do not carry the previous video's
+    // Download button across while its own formats are still being checked.
+    this.wrap.classList.remove('show');
     // Start reading the qualities while the pointer rests on the video, so the menu is ready
     // (or nearly) when it opens. A short wait skips videos merely crossed on the way; one at a
     // time, as scrolling a feed under a resting pointer would start one per video.
@@ -438,13 +441,18 @@ export class VideoButton {
           const blocked = !!res && (res.drmProtected || res.protectionUnverified || (!res.options.length && !best));
           if (blocked && this.current === v && this.context(v).key === contextKey) {
             this.blockedVideos.set(v, contextKey);
-            if (!this.menuOpen) this.hide(true);
-          } else if (this.current === v && this.context(v).key === contextKey) {
+            this.hide(true);
+          } else if (res && (res.options.length > 0 || best) && this.current === v && this.context(v).key === contextKey) {
             this.pill.disabled = false;
             this.pill.removeAttribute('aria-busy');
             this.pill.title = 'Download this video with xr11 · drag to move, double-click resets';
             this.pill.setAttribute('aria-label', 'Download this video with xr11');
             this.pill.querySelector('.label')!.textContent = 'Download';
+            this.wrap.classList.add('show');
+          } else if (this.current === v && this.context(v).key === contextKey) {
+            // Keep the button hidden while an unknown result is pending or the app is offline.
+            // A disabled "Checking…" pill on a listing page looks like an available action.
+            this.hide(true);
           }
         }).then(done, done);
       };
@@ -458,7 +466,6 @@ export class VideoButton {
     this.pill.title = 'Checking whether this video can be downloaded';
     this.pill.querySelector('.label')!.textContent = 'Checking…';
     this.position();
-    this.wrap.classList.add('show');
   }
 
   private scheduleHide(): void {
@@ -503,7 +510,7 @@ export class VideoButton {
     this.wrap.style.setProperty('--y', `${y}px`);
     // Open the menu upwards when there's no room below.
     this.menu.classList.toggle('up', y + ph + 360 > vh && y > 360);
-    if (this.menuOpen || this.wrap.classList.contains('show') || this.current) this.wrap.classList.add('show');
+    if (this.menuOpen || this.wrap.classList.contains('show')) this.wrap.classList.add('show');
   }
 
   private onFullscreen = (): void => {
