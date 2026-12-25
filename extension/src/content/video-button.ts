@@ -421,6 +421,9 @@ export class VideoButton {
     this.ensureHost();
     this.attachHost();
     this.current = v;
+    // The next video may not have a usable target. Do not carry the previous video's
+    // Download button across while its own formats are still being checked.
+    this.wrap.classList.remove('show');
     // Start reading the qualities while the pointer rests on the video, so the menu is ready
     // (or nearly) when it opens. A short wait skips videos merely crossed on the way; one at a
     // time, as scrolling a feed under a resting pointer would start one per video.

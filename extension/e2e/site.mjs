@@ -113,9 +113,12 @@ export async function startSite() {
       return res.end(timeline());
     }
     if (url.pathname === '/listing') {
-      // A large player on a browse page is not a standalone video target.
+      // One valid post video followed by a decorative player on the listing page.
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(page(origin));
+      return res.end(`<!doctype html><meta charset="utf-8"><title>Video listing | xr11 e2e</title>
+<style>body{font:15px system-ui;margin:24px} video{display:block;background:#123;margin:24px 0}</style>
+<article><a href="/alice/status/111">Open post</a><video id="good" src="/media/clip.mp4" width="640" height="360" muted></video></article>
+<video id="vid" src="/media/clip.mp4" width="640" height="360" muted></video>`);
     }
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
