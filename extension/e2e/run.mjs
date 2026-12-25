@@ -436,6 +436,27 @@ try {
       assert.equal(msg.streams[0].quality, '720p');
       await hp.keyboard.press('Escape');
 
+      const manyManifest = `${site.origin}/hls/many/master.m3u8`;
+      const many = await openMenu(`${site.origin}/hls.html?src=${encodeURIComponent(manyManifest)}`, manyManifest);
+      assert.equal(many.labels.length, 14, `all manifest qualities should remain available: ${many.labels.length}`);
+      const menu = hp.locator('[data-prism-video-button] .menu');
+      const metrics = await menu.evaluate((el) => ({
+        clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
+        box: el.getBoundingClientRect().toJSON(),
+      }));
+      assert.ok(metrics.scrollHeight > metrics.clientHeight, `long list should scroll: ${JSON.stringify(metrics)}`);
+      assert.ok(metrics.box.top >= 0 && metrics.box.bottom <= (await hp.evaluate(() => innerHeight)), `menu should fit the viewport: ${JSON.stringify(metrics)}`);
+      await hp.screenshot({ path: join(shots, 'video-button-long-list.png') });
+      await hp.locator('[data-prism-video-button] .item').last().scrollIntoViewIfNeeded();
+      const lastVisible = await hp.locator('[data-prism-video-button] .item').last().evaluate((el) => {
+        const item = el.getBoundingClientRect();
+        const box = el.getRootNode().querySelector('.menu').getBoundingClientRect();
+        return item.top >= box.top && item.bottom <= box.bottom;
+      });
+      assert.ok(lastVisible, 'the final quality should be reachable inside the menu scroll area');
+      await hp.keyboard.press('Escape');
+
       // Another site's player loads this site's manifest: reading its qualities sends no Strict cookie.
       const xManifest = `${site.origin}/hls/x/master.m3u8`;
       const other = `http://localhost:${u.port}/hls.html?src=${encodeURIComponent(xManifest)}`;
