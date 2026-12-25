@@ -509,7 +509,13 @@ export class VideoButton {
     this.wrap.style.setProperty('--x', `${x}px`);
     this.wrap.style.setProperty('--y', `${y}px`);
     // Open the menu upwards when there's no room below.
-    this.menu.classList.toggle('up', y + ph + 360 > vh && y > 360);
+    const below = Math.max(0, vh - (y + ph + 44) - 8);
+    const above = Math.max(0, y - 44 - 8);
+    const openUp = below < Math.min(360, above);
+    const available = openUp ? above : below;
+    this.menu.classList.toggle('up', openUp);
+    this.menu.classList.toggle('align-left', x + pw - Math.min(352, vw - 20) < 8);
+    this.menu.style.setProperty('--menu-max-height', `${Math.max(80, Math.min(440, available))}px`);
     if (this.menuOpen || this.wrap.classList.contains('show')) this.wrap.classList.add('show');
   }
 
@@ -634,12 +640,15 @@ export class VideoButton {
       this.blockedVideos.set(this.current, ctx.key);
     }
     this.renderMenu(ctx.title, res, best);
+    // Results can change the menu's height. Re-evaluate orientation and available space now
+    // that the scroll container has its real content, not just the loading row.
+    this.position();
   }
 
   private renderMenu(title: string, res: VideoOptionsResult | undefined, best?: string): void {
     const head = `<div class="head">${xr11Mark(18)}<span class="t">${esc(res?.title || title)}</span><span class="src">${res?.source === 'probe' ? 'xr11' : 'Detected'}</span></div>`;
     if (!res) {
-      this.menu.innerHTML = `${head}<div class="note">xr11 extension is restarting — try again in a moment.</div>`;
+      this.menu.innerHTML = `${head}<div class="note warning" role="status">xr11 is reconnecting. Try again in a moment.</div>`;
       return;
     }
     const own = res.options.some((o) => o.group === 'element');
@@ -650,7 +659,10 @@ export class VideoButton {
       ['stream', own ? 'Other streams on this page' : 'Streams on this page'],
     ];
     let html = head;
-    if (res.notice) html += `<div class="note">${esc(res.notice)}</div>`;
+    if (res.notice) {
+      const warning = res.drmProtected || res.protectionUnverified;
+      html += `<div class="note${warning ? ' warning' : ''}" role="status">${esc(res.notice)}</div>`;
+    }
     if (!res.drmProtected && !res.protectionUnverified && best) {
       html += `<button class="item" role="menuitem" data-id="__best"><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">Best quality</span><span class="d">Download now, without waiting for the list</span></span><span class="go">${icons.download(16)}</span></button>`;
     }

@@ -47,6 +47,15 @@ function reply(msg) {
       }
       return { ok: true, title: 'Mock video', formats: MOCK_FORMATS };
     case 'probeStream':
+      if (String(msg.url).includes('/hls/many/')) {
+        return {
+          ok: true,
+          variants: Array.from({ length: 14 }, (_, index) => {
+            const height = 240 + index * 60;
+            return { index, url: new URL(`v${height}.m3u8`, msg.url).href, bandwidth: (index + 1) * 420000, width: height * 16 / 9, height };
+          }),
+        };
+      }
       return { ok: true, variants: MOCK_VARIANTS.map((v) => ({ ...v, url: new URL(v.url, msg.url).href })) };
     case 'open':
       return { ok: true };
