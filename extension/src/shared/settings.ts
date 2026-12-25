@@ -65,6 +65,8 @@ export const DEFAULT_VIDEO_SITES = [
   'snapchat.com',
   'hotstar.com',
   'jiohotstar.com',
+  't.me',
+  'telegram.me',
 ];
 
 export const DEFAULT_SETTINGS: CaptureSettings = {

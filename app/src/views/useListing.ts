@@ -8,7 +8,8 @@ import { type StatusFilter, useUi } from "../lib/ui";
 /** Ordered ids for the sidebar view + title-row status filter + search. */
 export function listIds(s: AppState, filter: StatusFilter): string[] {
   const list = visibleItems(s);
-  return (filter === "all" ? list : list.filter((i) => matchesFilter(s.progress[i.id]?.status ?? i.status, filter))).map((i) => i.id);
+  const effectiveFilter = s.view.kind === "library" ? "all" : filter;
+  return (effectiveFilter === "all" ? list : list.filter((i) => matchesFilter(s.progress[i.id]?.status ?? i.status, effectiveFilter))).map((i) => i.id);
 }
 
 /**
@@ -39,6 +40,8 @@ export function useViewTitle(): string {
         return t("All downloads");
       case "trash":
         return t("Trash");
+      case "library":
+        return t("Media library");
       case "status":
         return { unfinished: t("Unfinished"), finished: t("Finished"), active: t("Active"), failed: t("Failed") }[v.id];
       case "category":

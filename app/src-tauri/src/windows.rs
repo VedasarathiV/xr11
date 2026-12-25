@@ -37,6 +37,7 @@ fn spec(kind: &str) -> Spec {
         "capture" => s(600.0, 440.0, true, false, "Download File"),
         "batch" => s(820.0, 600.0, true, true, "Download Links"),
         "video" => s(680.0, 640.0, true, true, "Download Video"),
+        "gallery" => s(720.0, 620.0, true, true, "Download Images"),
         // A finished download must never pin itself above a game or a fullscreen app.
         "complete" => s(500.0, 300.0, false, false, "Download Complete"),
         "details" => Spec {
@@ -66,7 +67,8 @@ fn spec(kind: &str) -> Spec {
 /// it). Elsewhere they open centered as before (shown at once, they would jump).
 pub const REMEMBER_POSITION: &[&str] = if cfg!(windows) {
     &[
-        "capture", "batch", "video", "complete", "progress", "torrent", "addurl", "tools",
+        "capture", "batch", "video", "gallery", "complete", "progress", "torrent", "addurl",
+        "tools",
     ]
 } else {
     &[]

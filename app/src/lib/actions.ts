@@ -2,7 +2,7 @@
 
 import { api } from "./api";
 import { t } from "./i18n";
-import { canPause, canResume, isTorrentLink } from "./present";
+import { canPause, canResume, isTelegramMessageLink, isTelegramPrivateLink, isTorrentLink } from "./present";
 import { hexEncode } from "./route";
 import { useApp } from "./store";
 import type { Settings } from "./types";
@@ -60,7 +60,14 @@ export const actions = {
   open: (id: string) => void attempt(api.openItem(id), t("Could not open the file")),
   reveal: (id: string) => void attempt(api.revealItem(id), t("Could not open the folder")),
   details: (id: string) => void attempt(api.openDetails(id), t("Could not open details")),
-  redownload: (id: string) => void attempt(api.redownload(id), t("Could not restart the download")),
+  redownload: (id: string) => {
+    const item = useApp.getState().items[id];
+    if (item && isTelegramMessageLink(item.url)) {
+      void attempt(api.telegramDownloadMessage(item.url), t("Could not redownload the Telegram attachment"));
+      return;
+    }
+    void attempt(api.redownload(id), t("Could not restart the download"));
+  },
   copyLinks: async (ids: string[]) => {
     const urls = items(ids).map((i) => i.url);
     if (await copyText(urls.join("\n"))) toast(urls.length > 1 ? t("{count} links copied", { count: urls.length }) : t("Link copied"), { kind: "success", ms: 2200 });
@@ -80,6 +87,13 @@ export const actions = {
     if (isTorrentLink(url)) {
       await attempt(api.openWindow("torrent", hexEncode(url.trim())), t("Could not open the torrent"));
       return true;
+    }
+    if (isTelegramMessageLink(url)) {
+      return (await attempt(api.telegramDownloadMessage(url.trim()), t("Could not download the Telegram attachment"))) !== undefined;
+    }
+    if (isTelegramPrivateLink(url)) {
+      toast(t("Telegram invite links do not identify an attachment. Paste a message link instead."), { kind: "info", ms: 7000 });
+      return false;
     }
     return (await attempt(api.addUrl({ url }), t("Could not add the address"))) !== undefined;
   },

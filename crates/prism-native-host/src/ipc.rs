@@ -100,8 +100,8 @@ impl AppClient {
         c.as_ref().map(|(i, _)| i.clone())
     }
 
-    fn post(&self, info: &IpcInfo, body: &[u8], timeout: Duration) -> Attempt {
-        let url = format!("http://127.0.0.1:{}/v1/message", info.port);
+    fn post(&self, info: &IpcInfo, route: &str, body: &[u8], timeout: Duration) -> Attempt {
+        let url = format!("http://127.0.0.1:{}/v1/{route}", info.port);
         let res = self
             .agent
             .post(&url)
@@ -171,12 +171,26 @@ impl AppClient {
         timeout: Duration,
         allow_launch: bool,
     ) -> Result<Value, SendError> {
+        self.send_to("message", body, timeout, allow_launch)
+    }
+
+    /// Sends a message to one of the app's authenticated local IPC routes.
+    pub fn send_to(
+        &self,
+        route: &str,
+        body: &[u8],
+        timeout: Duration,
+        allow_launch: bool,
+    ) -> Result<Value, SendError> {
+        if !matches!(route, "message" | "control") {
+            return Err((codes::BAD_REQUEST, "unknown local IPC route".into()));
+        }
         let mut info = self.load_ipc(false);
         let mut reread = false;
         let mut launched = false;
         loop {
             let attempt = match &info {
-                Some(i) => self.post(i, body, timeout),
+                Some(i) => self.post(i, route, body, timeout),
                 None => Attempt::NotRunning("ipc.json not found".into()),
             };
             let attempt = match attempt {

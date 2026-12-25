@@ -148,7 +148,7 @@ function Ready() {
       </span>
       <h1>{t("You’re all set")}</h1>
       <p>
-        {tr("Press {keys} to add a link, drop links anywhere on the window, or just download from your browser.", {
+        {tr("Copy a public download link from Telegram or another app and press {keys}. Copy several links to review them together, drop links here, or capture browser downloads with the extension.", {
           keys: (
             <>
               <span className="kbd">{IS_MAC ? "⌘" : "Ctrl"}</span> <span className="kbd">N</span>

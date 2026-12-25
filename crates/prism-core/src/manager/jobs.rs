@@ -5,7 +5,9 @@ use super::Core;
 use super::capture::NewItem;
 use crate::events::CoreEvent;
 use crate::model::*;
-use crate::settings::{self, ConflictAction, HttpVersion, ProxyMode, Settings};
+use crate::settings::{
+    self, ConflictAction, HttpVersion, MAX_CONNECTIONS_PER_DOWNLOAD, ProxyMode, Settings,
+};
 use anyhow::{Context, Result, anyhow};
 use parking_lot::Mutex;
 use prism_engine::{
@@ -67,6 +69,7 @@ pub(crate) struct EngineJob {
     handle: DownloadHandle,
     /// Status detail shown in the list ("Retrying in 4 s", "Server allows 4 connections").
     detail: Mutex<Option<String>>,
+    server_limit: Mutex<Option<u32>>,
 }
 
 impl Job {
@@ -96,6 +99,8 @@ impl Job {
                     speed: s.speed,
                     eta_secs: s.eta.map(|d| d.as_secs()),
                     connections: s.active_connections,
+                    target_connections: Some(s.target_connections),
+                    server_limit: *j.server_limit.lock(),
                     detail,
                     fraction: None,
                 }
@@ -263,6 +268,23 @@ fn proxy_url(s: &Settings) -> Option<String> {
     }
 }
 
+fn remembered_host_limit(core: &Core, url: &Url) -> Option<u32> {
+    let host = url.host_str()?;
+    let key = if url.scheme() == "ftp" {
+        format!("{host}:{}", url.port_or_known_default()?)
+    } else if let Some(port) = url.port() {
+        format!("{host}:{port}")
+    } else {
+        host.to_string()
+    };
+    core.0
+        .engine
+        .host_limits()
+        .into_iter()
+        .find(|limit| limit.host == key)
+        .map(|limit| limit.connections)
+}
+
 pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
     let user_agent = if s.connection.user_agent.trim().is_empty() {
         crate::DEFAULT_USER_AGENT.to_string()
@@ -271,8 +293,14 @@ pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
     };
     EngineConfig {
         user_agent,
-        max_connections_cap: s.downloads.max_connections.clamp(1, 32),
-        default_connections: s.downloads.default_connections.clamp(1, 32),
+        max_connections_cap: s
+            .downloads
+            .max_connections
+            .clamp(1, MAX_CONNECTIONS_PER_DOWNLOAD),
+        default_connections: s
+            .downloads
+            .default_connections
+            .clamp(1, MAX_CONNECTIONS_PER_DOWNLOAD),
         connect_timeout: Duration::from_secs(s.connection.connect_timeout_secs.max(3)),
         read_timeout: Duration::from_secs(s.connection.read_timeout_secs.max(5)),
         max_retries: s.downloads.max_retries.max(1),
@@ -531,6 +559,9 @@ pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
         ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true),
         ItemKind::Video => Ok(VideoJob::spawn(core, item)),
         ItemKind::Torrent => Ok(TorrentJob::spawn(core, item)),
+        ItemKind::Telegram => Err(anyhow!(
+            "Telegram transfers are managed by the desktop shell"
+        )),
     }
 }
 
@@ -581,6 +612,7 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         .resume
         .clone()
         .and_then(|v| serde_json::from_value::<ResumeState>(v).ok());
+    let server_limit = remembered_host_limit(core, &req.url);
     let limiters = limiters_for(core, item);
     let handle = if media {
         let mut m = MediaRequest::new(req.url.clone(), req.destination.dir.clone());
@@ -615,6 +647,7 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
     let job = Arc::new(EngineJob {
         handle: handle.clone(),
         detail: Mutex::new(None),
+        server_limit: Mutex::new(server_limit),
     });
 
     // Event listener: keep the item in sync with what the engine learns.
@@ -626,6 +659,7 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         while let Ok(ev) = events.recv().await {
             match ev {
                 DownloadEvent::Probed(p) => {
+                    *job2.server_limit.lock() = remembered_host_limit(&core2, &p.final_url);
                     core2.with_item(&id, |i| {
                         i.final_url = Some(p.final_url.to_string());
                         i.size = p.size.or(i.size);
@@ -638,8 +672,10 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
                         delay.as_secs().max(1)
                     ));
                 }
-                DownloadEvent::ServerLimitDetected { connections } => {
+                DownloadEvent::ServerLimitDetected { host, connections } => {
                     *job2.detail.lock() = Some(format!("Server allows {connections} connections"));
+                    *job2.server_limit.lock() = Some(connections);
+                    core2.remember_host_limit(&host, connections);
                 }
                 DownloadEvent::LinkExpired => {
                     *job2.detail.lock() = Some("Link expired — use Refresh address".into());
@@ -748,7 +784,7 @@ impl VideoJob {
                 }
                 (Ok((path, size)), None) => JobResult::Completed { path, size },
                 (Err(e), None) => JobResult::Failed {
-                    error: format!("{e:#}"),
+                    error: super::capture::readable_download_error(&format!("{e:#}")),
                     resume,
                     resumable: None,
                 },
@@ -781,8 +817,8 @@ impl VideoJob {
         let handles = self.handles.lock();
         let st = self.state.lock();
         // Accelerated: aggregate the engine handles; yt-dlp: use parsed progress.
-        let (downloaded, total, speed, conns) = if handles.is_empty() {
-            (st.downloaded, st.total, st.speed, 0)
+        let (downloaded, total, speed, conns, target_conns) = if handles.is_empty() {
+            (st.downloaded, st.total, st.speed, 0, None)
         } else {
             let snaps: Vec<_> = handles.iter().map(|h| h.snapshot()).collect();
             let total = snaps.iter().map(|s| s.total).sum::<Option<u64>>();
@@ -791,6 +827,7 @@ impl VideoJob {
                 total,
                 snaps.iter().map(|s| s.speed).sum(),
                 snaps.iter().map(|s| s.active_connections).sum(),
+                Some(snaps.iter().map(|s| s.target_connections).sum()),
             )
         };
         let eta = if handles.is_empty() {
@@ -810,6 +847,8 @@ impl VideoJob {
             speed,
             eta_secs: eta,
             connections: conns,
+            target_connections: target_conns,
+            server_limit: None,
             detail: st.detail.clone(),
             fraction,
         }
@@ -1249,12 +1288,18 @@ fn needs_js_runtime(page_url: &str) -> bool {
 /// still missing is an error — and a missing deno only stops YouTube, never other sites.
 async fn prepare_video_tools(core: &Core, page_url: &str) -> Result<()> {
     let video = &core.0.video;
-    if !video.needs_tools().await {
+    let needs_js_runtime = needs_js_runtime(page_url);
+    if !video.needs_tools_for_page(needs_js_runtime).await {
         return Ok(());
+    }
+    if !core.settings().video.auto_install_tools {
+        return Err(anyhow!(
+            "Video tools are missing. Install or repair them in Settings → Video & streams, or enable automatic tool downloads there."
+        ));
     }
     let c = core.clone();
     let installed = video
-        .ensure_tools(move |p| {
+        .ensure_tools_for_page(needs_js_runtime, move |p| {
             c.emit(CoreEvent::ToolsProgress {
                 tool: format!("{:?}", p.tool).to_lowercase(),
                 downloaded: p.downloaded,
@@ -1264,9 +1309,7 @@ async fn prepare_video_tools(core: &Core, page_url: &str) -> Result<()> {
         .await;
     if let Err(e) = installed {
         let status = video.tool_status().await;
-        if status.yt_dlp.path.is_none()
-            || (needs_js_runtime(page_url) && status.deno.path.is_none())
-        {
+        if status.yt_dlp.path.is_none() || (needs_js_runtime && status.deno.path.is_none()) {
             return Err(anyhow!("{e}"));
         }
         tracing::warn!("{e}; using the yt-dlp that is there");
@@ -1294,7 +1337,10 @@ async fn verify_video_quality(core: &Core, choice: &Choice, path: &Path) {
     };
     if got.is_some_and(|h| (h as f64) < (want as f64) * 0.95) {
         let got_h = got.unwrap_or(0);
-        tracing::warn!("quality mismatch: picked {want}p, file is {got_h}p ({})", path.display());
+        tracing::warn!(
+            "quality mismatch: picked {want}p, file is {got_h}p ({})",
+            path.display()
+        );
         core.emit(CoreEvent::Notify {
             title: "Lower quality than picked".into(),
             body: format!(
@@ -1441,8 +1487,7 @@ fn claim_unique_output(path: &Path) -> PathBuf {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("download");
-    prism_engine::filename::unique_path(dir, name, "", false)
-        .unwrap_or_else(|| path.to_path_buf())
+    prism_engine::filename::unique_path(dir, name, "", false).unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Point a yt-dlp job at a claimed file stem (`-o` keeps `%(ext)s` so merges and audio
@@ -1633,6 +1678,8 @@ impl TorrentJob {
                 speed: p.download_speed,
                 eta_secs: p.eta_secs,
                 connections: p.peers,
+                target_connections: None,
+                server_limit: None,
                 detail: Some(match p.state {
                     prism_torrent::TorrentState::Initializing => {
                         "Checking existing data".to_string()
@@ -1939,6 +1986,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn engine_config_honors_the_64_connection_setting() {
+        let mut settings = Settings::default();
+        settings.downloads.max_connections = 64;
+        settings.downloads.default_connections = 48;
+
+        let config = engine_config(&settings);
+        assert_eq!(config.max_connections_cap, 64);
+        assert_eq!(config.default_connections, 48);
+    }
+
+    #[test]
     fn pick_choice_never_silently_downgrades() {
         let mk = |id: &str, h: u32| Choice {
             id: id.into(),
@@ -1948,15 +2006,17 @@ mod tests {
         let choices = vec![mk("v2160p60", 2160), mk("v1080p60", 1080), mk("v720p", 720)];
         let settings = Settings::default();
         // An unknown id without a known height fails loudly (no silent settings-default).
-        assert!(pick_choice(
-            &choices,
-            Some(&Choice {
-                id: "v2160p".into(),
-                ..Default::default()
-            }),
-            &settings
-        )
-        .is_none());
+        assert!(
+            pick_choice(
+                &choices,
+                Some(&Choice {
+                    id: "v2160p".into(),
+                    ..Default::default()
+                }),
+                &settings
+            )
+            .is_none()
+        );
         // Except the "best" pseudo-id, which still means the tallest.
         assert_eq!(
             pick_choice(

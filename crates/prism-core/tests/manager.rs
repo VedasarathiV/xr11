@@ -4,7 +4,9 @@
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::ipc::IpcHandler;
-use prism_core::manager::{CaptureDecision, Core, CoreOptions, NewItem, StartMode, VideoDecision};
+use prism_core::manager::{
+    CaptureDecision, Core, CoreOptions, ItemPatch, NewItem, StartMode, VideoDecision,
+};
 use prism_core::model::{DownloadItem, ItemKind, Queue, Status};
 use prism_core::settings::ConflictAction;
 use prism_testserver::{HlsFixture, ServerConfig, TestServer, expected_sha256, sha256_hex};
@@ -101,6 +103,36 @@ async fn wait_paused(core: &Core, id: &str) -> DownloadItem {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_agent_control_is_opt_in_and_can_add_and_list() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+
+    let info = core.control(serde_json::json!({"type": "info"})).await;
+    assert_eq!(info["ok"], true);
+    assert_eq!(info["enabled"], false);
+    let denied = core.control(serde_json::json!({"type": "list"})).await;
+    assert_eq!(denied["ok"], false);
+    assert_eq!(denied["error"]["code"], "disabled");
+
+    core.update_settings(&serde_json::json!({"automation": {"enabled": true}}))
+        .unwrap();
+    let url = server.url("/file/agent-control.bin?size=1024&seed=3");
+    let added = core
+        .control(serde_json::json!({"type": "add", "urls": [url], "start": "later"}))
+        .await;
+    assert_eq!(added["ok"], true);
+    let id = added["added"][0]["id"].as_str().unwrap();
+
+    let listed = core
+        .control(serde_json::json!({"type": "list", "status": "unfinished"}))
+        .await;
+    assert_eq!(listed["ok"], true);
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["downloads"][0]["id"], id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_download_and_verify_content() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -126,6 +158,37 @@ async fn add_download_and_verify_content() {
         server.stats().total_connections() > 1,
         "expected a multi-connection download"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_64_connection_cap_is_preserved_for_items() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({
+        "downloads": {"maxConnections": 64, "defaultConnections": 48}
+    }))
+    .unwrap();
+    let item = core
+        .add_items(
+            vec![NewItem {
+                url: "https://example.test/archive.zip".into(),
+                ..Default::default()
+            }],
+            StartMode::Later,
+        )
+        .unwrap()
+        .remove(0);
+
+    let updated = core
+        .update_item(
+            &item.id,
+            ItemPatch {
+                connections: Some(64),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.connections, 64);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1378,7 +1441,10 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
     let folder = PathBuf::from(&repo.folder);
     assert_eq!(
         folder,
-        tmp.path().join("dl").join("AI models").join("owner/tiny-GGUF")
+        tmp.path()
+            .join("dl")
+            .join("AI models")
+            .join("owner/tiny-GGUF")
     );
 
     let wanted: Vec<_> = repo

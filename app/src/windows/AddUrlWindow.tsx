@@ -3,14 +3,16 @@ import { TextField } from "../components/Controls";
 import { LogoMark } from "../components/LogoMark";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
-import { api } from "../lib/api";
+import { api, onAppEvent, type TelegramProgress } from "../lib/api";
+import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
-import { isTorrentLink, looksLikeUrl, looksLikeVideoPage } from "../lib/present";
+import { extractUrls, isInstagramPhotoPost, isTelegramMessageLink, isTelegramPrivateLink, isTorrentLink, looksLikeUrl, looksLikeVideoPage } from "../lib/present";
 import { hexEncode } from "../lib/route";
 import { readClipboardText, win } from "../lib/win";
 
 export default function AddUrlWindow() {
   const [url, setUrl] = useState("");
+  const [clipboardUrls, setClipboardUrls] = useState<string[]>([]);
   const [auth, setAuth] = useState(false);
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
@@ -18,24 +20,39 @@ export default function AddUrlWindow() {
   const [cookies, setCookies] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [telegramProgress, setTelegramProgress] = useState<TelegramProgress | null>(null);
 
   useEffect(() => {
     void readClipboardText().then((text) => {
-      const v = text.trim();
-      if (looksLikeUrl(v)) setUrl((cur) => cur || v);
+      const urls = extractUrls(text);
+      if (urls.length === 1) setUrl((cur) => cur || urls[0]!);
+      else if (urls.length > 1) {
+        setClipboardUrls(urls);
+        setUrl((cur) => cur || urls[0]!);
+      }
     });
   }, []);
 
-  const valid = looksLikeUrl(url) || /^ftps?:\/\//i.test(url.trim());
+  const telegramMessage = isTelegramMessageLink(url);
+  const valid = looksLikeUrl(url) || /^ftps?:\/\//i.test(url.trim()) || telegramMessage;
   const torrent = isTorrentLink(url);
+  const gallery = !torrent && isInstagramPhotoPost(url);
   const video = !torrent && looksLikeVideoPage(url);
+  const privateTelegram = !torrent && !telegramMessage && isTelegramPrivateLink(url);
+  const canPreviewImages = valid && !torrent && !gallery && !privateTelegram && !telegramMessage && /^https?:\/\//i.test(url.trim());
 
   const submit = async () => {
-    if (!valid || busy) return;
+    if (!valid || privateTelegram || busy) return;
     setBusy(true);
     setError("");
+    let stopProgress: (() => void) | undefined;
     try {
-      if (torrent) await api.openWindow("torrent", hexEncode(url.trim()));
+      if (telegramMessage) {
+        stopProgress = await onAppEvent<TelegramProgress>("telegram-progress", setTelegramProgress);
+        await api.telegramDownloadMessage(url.trim());
+      }
+      else if (torrent) await api.openWindow("torrent", hexEncode(url.trim()));
+      else if (gallery) await api.openWindow("gallery", hexEncode(url.trim()));
       else
         await api.addUrl({
           url: url.trim(),
@@ -44,6 +61,36 @@ export default function AddUrlWindow() {
           token: auth && token.trim() ? token.trim() : undefined,
           cookies: auth && cookies.trim() ? cookies.trim() : undefined,
         });
+      await win.close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      stopProgress?.();
+      setBusy(false);
+      setTelegramProgress(null);
+    }
+  };
+
+  const previewImages = async () => {
+    if (!canPreviewImages || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.openWindow("gallery", hexEncode(url.trim()));
+      await win.close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitClipboardBatch = async () => {
+    if (clipboardUrls.length < 2 || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.batchFromText(clipboardUrls.join("\n"));
       await win.close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -71,8 +118,8 @@ export default function AddUrlWindow() {
             invalid={!!error}
             onEnter={submit}
           />
-          <span className={`field__hint${error ? " text-danger" : ""}`}>
-            {error || (torrent ? t("Torrent — you will choose the files next.") : video ? t("Video page — the quality picker opens next.") : t("xr11 checks the address and shows the Download File dialog."))}
+          <span className={`field__hint${error ? " text-danger" : ""}`} aria-live="polite">
+            {error || (telegramProgress ? telegramProgress.size == null ? formatBytes(telegramProgress.downloaded) : `${formatBytes(telegramProgress.downloaded)} / ${formatBytes(telegramProgress.size)}` : telegramMessage ? t("Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.") : privateTelegram ? t("Telegram invite links do not identify an attachment. Paste a message link instead.") : torrent ? t("Torrent — you will choose the files next.") : gallery ? t("Instagram photo post — preview images next.") : video ? t("Video page — the quality picker opens next.") : t("xr11 checks the address and shows the Download File dialog."))}
           </span>
         </div>
         <button type="button" className="disclose" aria-expanded={auth} onClick={() => setAuth(!auth)}>
@@ -94,12 +141,23 @@ export default function AddUrlWindow() {
         )}
       </div>
       <footer className="dialog__footer">
+        {clipboardUrls.length > 1 && (
+          <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => void submitClipboardBatch()}>
+            {t("Add all {count} links", { count: clipboardUrls.length })}
+          </button>
+        )}
         <span className="spacer" />
         <button type="button" className="btn btn--ghost" onClick={() => void win.close()}>
           {t("Cancel")}
         </button>
-        <button type="button" className="btn btn--primary" disabled={!valid || busy} onClick={submit}>
-          {busy ? t("Checking…") : t("Continue")}
+        {canPreviewImages && (
+          <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => void previewImages()}>
+            <Icon name="file-image" size={14} /> {t("Images")}
+          </button>
+        )}
+        <button type="button" className="btn btn--primary btn--download" disabled={!valid || privateTelegram || busy} onClick={submit}>
+          <Icon name={busy ? "clock" : "download"} size={15} />
+          {busy ? telegramMessage ? t("Downloading…") : t("Checking…") : telegramMessage ? t("Download attachment") : torrent ? t("Choose files") : gallery ? t("Images") : video ? t("Download video") : t("Continue")}
         </button>
       </footer>
     </WindowFrame>

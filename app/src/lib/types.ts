@@ -1,7 +1,7 @@
 // Types mirroring prism-core (serde camelCase). Keep in sync with
 // crates/prism-core/src/{model,settings,events}.rs.
 
-export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent";
+export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent" | "telegram";
 export type Status =
   | "idle"
   | "queued"
@@ -69,6 +69,10 @@ export interface Progress {
   speed: number;
   etaSecs?: number | null;
   connections: number;
+  /** Effective connection target after the server's learned cap, when available. */
+  targetConnections?: number | null;
+  /** A server limit observed during this download, when it refused extra connections. */
+  serverLimit?: number | null;
   detail?: string | null;
   /** Share done (0–1) while the size isn't known (a part of a video being cut). */
   fraction?: number | null;
@@ -114,6 +118,7 @@ export interface Schedule {
   startTime?: string | null;
   stopTime?: string | null;
   days: number[];
+  stopDays?: number[] | null;
   onceDate?: string | null;
   retryFailed: boolean;
   onComplete: PostAction;
@@ -255,7 +260,8 @@ export interface Settings {
   video: {
     ytdlpPath: string;
     ffmpegPath: string;
-    autoUpdate: boolean;
+    galleryDlPath: string;
+    autoInstallTools: boolean;
     preferredHeight: number;
     container: string;
     audioFormat: string;
@@ -280,10 +286,24 @@ export interface Settings {
     /** "" = Models in the download folder. */
     folder: string;
   };
+  automation: { enabled: boolean };
   shortcuts: Record<string, string>;
   onboardingDone: boolean;
   /** The app version whose "What's new" was shown ("" before 1.1.0). */
   lastSeenVersion: string;
+}
+
+export interface GalleryImage {
+  index: number;
+  url: string;
+  fileName: string;
+}
+
+export interface GalleryPreview {
+  pageUrl: string;
+  title: string;
+  images: GalleryImage[];
+  partial: boolean;
 }
 
 export type HfRepoKind = "model" | "dataset";
@@ -343,6 +363,14 @@ export interface HfPresent {
 
 export type CaptureSource = "manual" | "browser" | "clipboard" | "batch" | "grabber";
 
+export interface DuplicateDownload {
+  id: string;
+  fileName: string;
+  saveDir: string;
+  status: Status;
+  finishedAt?: number | null;
+}
+
 export interface CaptureInfo {
   id: string;
   source: CaptureSource;
@@ -361,6 +389,7 @@ export interface CaptureInfo {
   probing: boolean;
   probeError?: string | null;
   exists: boolean;
+  duplicate?: DuplicateDownload | null;
   needsAuth: boolean;
   /** The probe came back as a web page: close, the video picker with this id has the link. */
   redirectedToVideo?: string | null;
@@ -380,6 +409,8 @@ export interface ZipFile {
 }
 
 export interface BatchEntry {
+  /** Stable, 1-based position within the batch. */
+  index: number;
   url: string;
   fileName: string;
   size?: number | null;
@@ -423,6 +454,12 @@ export interface Bootstrap {
   grabberProjects: GrabberProject[];
   dataDir: string;
   captures: CaptureInfo[];
+}
+
+export interface HostProfile {
+  host: string;
+  connections: number;
+  expiresAtMs: number;
 }
 
 export type CoreEvent =

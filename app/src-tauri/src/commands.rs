@@ -13,8 +13,10 @@ use prism_core::manager::{
 };
 use prism_core::model::*;
 use prism_core::settings::Settings;
+use prism_telegram::{TelegramConnector, TelegramStatus};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -22,6 +24,222 @@ pub(crate) type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+const TELEGRAM_KEYRING_SERVICE: &str = "xr11.telegram";
+
+fn telegram_entry(user: &str) -> CmdResult<keyring::Entry> {
+    keyring::Entry::new(TELEGRAM_KEYRING_SERVICE, user).map_err(err)
+}
+
+fn telegram_secret(user: &str) -> CmdResult<Option<String>> {
+    match telegram_entry(user)?.get_password() {
+        Ok(secret) => Ok(Some(secret)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(err(error)),
+    }
+}
+
+fn telegram_session_path(app: &AppHandle) -> CmdResult<PathBuf> {
+    let directory = app.path().app_data_dir().map_err(err)?;
+    std::fs::create_dir_all(&directory).map_err(err)?;
+    Ok(directory.join("telegram-session.bin"))
+}
+
+fn telegram_session_key(app: &AppHandle) -> CmdResult<[u8; 32]> {
+    let entry = telegram_entry("session-key")?;
+    match entry.get_password() {
+        Ok(encoded) => decode_telegram_key(&encoded),
+        Err(keyring::Error::NoEntry) => {
+            if telegram_session_path(app)?.exists() {
+                return Err("The Telegram session key is missing from this system's credential store. Forget the Telegram account and connect again.".into());
+            }
+            let mut key = [0_u8; 32];
+            getrandom::fill(&mut key).map_err(err)?;
+            entry
+                .set_password(&encode_telegram_key(&key))
+                .map_err(err)?;
+            Ok(key)
+        }
+        Err(error) => Err(err(error)),
+    }
+}
+
+fn encode_telegram_key(key: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(64);
+    for byte in key {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    output
+}
+
+fn decode_telegram_key(text: &str) -> CmdResult<[u8; 32]> {
+    if text.len() != 64 {
+        return Err("The Telegram session key stored by the system is invalid. Forget the Telegram account and connect again.".into());
+    }
+    let mut key = [0_u8; 32];
+    for (index, pair) in text.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let high = (pair[0] as char).to_digit(16);
+        let low = (pair[1] as char).to_digit(16);
+        let (Some(high), Some(low)) = (high, low) else {
+            return Err("The Telegram session key stored by the system is invalid. Forget the Telegram account and connect again.".into());
+        };
+        key[index] = ((high << 4) | low) as u8;
+    }
+    Ok(key)
+}
+
+pub(crate) async fn configure_telegram_from_keyring(
+    app: &AppHandle,
+    connector: &TelegramConnector,
+) -> CmdResult<bool> {
+    let Some(id) = telegram_secret("api-id")? else {
+        return Ok(false);
+    };
+    let Some(hash) = telegram_secret("api-hash")? else {
+        return Err(
+            "Telegram API credentials are incomplete. Enter the API ID and hash again.".into(),
+        );
+    };
+    let api_id = id
+        .parse::<i32>()
+        .map_err(|_| "The Telegram API ID stored on this device is invalid")?;
+    let session_path = telegram_session_path(app)?;
+    let session_key = telegram_session_key(app)?;
+    connector
+        .configure(api_id, hash, session_path, session_key)
+        .await
+        .map_err(err)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn telegram_status(
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+) -> CmdResult<TelegramStatus> {
+    let configured = configure_telegram_from_keyring(&app, &connector).await?;
+    if !configured {
+        return Ok(TelegramStatus {
+            configured: false,
+            authorized: false,
+            account_name: None,
+            account_phone: None,
+        });
+    }
+    connector.status().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn telegram_configure(
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+    api_id: i32,
+    api_hash: String,
+) -> CmdResult<TelegramStatus> {
+    let api_hash = api_hash.trim().to_ascii_lowercase();
+    if api_id <= 0 || api_hash.len() != 32 || !api_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("Enter the numeric Telegram API ID and the 32-character API hash from my.telegram.org/apps".into());
+    }
+    telegram_entry("api-hash")?
+        .set_password(&api_hash)
+        .map_err(err)?;
+    telegram_entry("api-id")?
+        .set_password(&api_id.to_string())
+        .map_err(err)?;
+    let session_path = telegram_session_path(&app)?;
+    let session_key = telegram_session_key(&app)?;
+    connector
+        .configure(api_id, api_hash, session_path, session_key)
+        .await
+        .map_err(err)?;
+    Ok(TelegramStatus {
+        configured: true,
+        authorized: false,
+        account_name: None,
+        account_phone: None,
+    })
+}
+
+#[tauri::command]
+pub async fn telegram_request_code(
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+    phone: String,
+) -> CmdResult<()> {
+    if !configure_telegram_from_keyring(&app, &connector).await? {
+        return Err("Save your Telegram API ID and hash first".into());
+    }
+    connector.request_login_code(&phone).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn telegram_sign_in_code(
+    connector: State<'_, Arc<TelegramConnector>>,
+    code: String,
+) -> CmdResult<bool> {
+    connector.sign_in_code(&code).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn telegram_sign_in_password(
+    connector: State<'_, Arc<TelegramConnector>>,
+    password: String,
+) -> CmdResult<()> {
+    connector.sign_in_password(&password).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn telegram_download_message(
+    app: AppHandle,
+    core: State<'_, Core>,
+    connector: State<'_, Arc<TelegramConnector>>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+    link: String,
+) -> CmdResult<DownloadItem> {
+    if !configure_telegram_from_keyring(&app, &connector).await? {
+        return Err("Connect a Telegram account in Settings → Telegram first".into());
+    }
+    let attachment = connector.inspect_message(&link).await.map_err(err)?;
+    let core = core.inner().clone();
+    let item = core
+        .add_telegram_item(
+            attachment.source_link,
+            attachment.file_name,
+            attachment.size,
+        )
+        .map_err(err)?;
+    jobs.start(item.clone(), core.clone(), connector.inner().clone(), app)
+        .await?;
+    core.item(&item.id)
+        .ok_or_else(|| "Telegram download was not added".to_string())
+}
+
+#[tauri::command]
+pub async fn telegram_sign_out(connector: State<'_, Arc<TelegramConnector>>) -> CmdResult<()> {
+    connector.sign_out().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn telegram_forget(
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+) -> CmdResult<()> {
+    connector.clear().await.map_err(err)?;
+    let path = telegram_session_path(&app)?;
+    if path.exists() {
+        std::fs::remove_file(path).map_err(err)?;
+    }
+    for name in ["api-id", "api-hash", "session-key"] {
+        match telegram_entry(name)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(err(error)),
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -45,6 +263,18 @@ pub async fn toggle_speed_limiter(core: State<'_, Core>, app: AppHandle) -> CmdR
     let on = core.toggle_speed_limiter().map_err(err)?;
     crate::tray::refresh(&app);
     Ok(on)
+}
+
+#[tauri::command]
+pub async fn host_profiles(
+    core: State<'_, Core>,
+) -> CmdResult<Vec<prism_core::manager::HostProfile>> {
+    core.host_profiles().map_err(err)
+}
+
+#[tauri::command]
+pub async fn forget_host_profile(core: State<'_, Core>, host: String) -> CmdResult<()> {
+    core.forget_host_profile(&host).map_err(err)
 }
 
 // ----- adding downloads ---------------------------------------------------------------------
@@ -142,6 +372,38 @@ fn batch_entries(text: &str) -> Vec<prism_core::events::BatchEntry> {
         .collect()
 }
 
+fn read_url_list(path: &str) -> CmdResult<(String, Vec<prism_core::events::BatchEntry>)> {
+    let source = std::path::Path::new(path);
+    let supported = source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "txt" | "text" | "list" | "urls"
+            )
+        })
+        .unwrap_or(false);
+    if !supported {
+        return Err(format!("Unsupported URL list file: {path}"));
+    }
+    const MAX_URL_LIST_BYTES: u64 = 8 * 1024 * 1024;
+    let metadata = std::fs::metadata(source).map_err(|e| format!("Could not read {path}: {e}"))?;
+    if metadata.len() > MAX_URL_LIST_BYTES {
+        return Err(format!(
+            "URL list is larger than {} MiB",
+            MAX_URL_LIST_BYTES / (1024 * 1024)
+        ));
+    }
+    let text =
+        std::fs::read_to_string(source).map_err(|e| format!("Could not read {path}: {e}"))?;
+    let name = source
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Links from file".into());
+    Ok((name, batch_entries(&text)))
+}
+
 /// Batch from pasted text / a text file: every URL found becomes an entry.
 #[tauri::command]
 pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<BatchInfo> {
@@ -155,16 +417,33 @@ pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<B
 /// Batch from a text file's path (the dialog's file picker): same as pasted text.
 #[tauri::command]
 pub async fn batch_from_file(core: State<'_, Core>, path: String) -> CmdResult<BatchInfo> {
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
-    let entries = batch_entries(&text);
+    let (name, entries) = read_url_list(&path)?;
     if entries.is_empty() {
         return Err("No addresses found".into());
     }
-    let name = std::path::Path::new(&path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Links from file".into());
     Ok(core.open_batch(format!("Links from {name}"), None, entries))
+}
+
+/// Combine one or more dropped URL-list files into a single review batch.
+#[tauri::command]
+pub async fn batch_from_files(core: State<'_, Core>, paths: Vec<String>) -> CmdResult<BatchInfo> {
+    let mut seen = std::collections::HashSet::new();
+    let mut names = Vec::new();
+    let mut entries = Vec::new();
+    for path in paths.into_iter().filter(|path| seen.insert(path.clone())) {
+        let (name, mut found) = read_url_list(&path)?;
+        names.push(name);
+        entries.append(&mut found);
+    }
+    if entries.is_empty() {
+        return Err("No addresses found".into());
+    }
+    let title = if names.len() == 1 {
+        format!("Links from {}", names[0])
+    } else {
+        format!("Links from {} files", names.len())
+    };
+    Ok(core.open_batch(title, None, entries))
 }
 
 #[tauri::command]
@@ -211,6 +490,31 @@ pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> Cm
 pub async fn cancel_video(core: State<'_, Core>, id: String) -> CmdResult<()> {
     core.cancel_video(&id);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn probe_gallery(
+    core: State<'_, Core>,
+    url: String,
+) -> CmdResult<prism_core::manager::GalleryPreview> {
+    core.probe_gallery(&url).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn confirm_gallery(
+    core: State<'_, Core>,
+    decision: prism_core::manager::GalleryDecision,
+) -> CmdResult<usize> {
+    core.confirm_gallery(decision)
+        .map(|items| items.len())
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn refresh_gallery_item(core: State<'_, Core>, id: String) -> CmdResult<DownloadItem> {
+    core.refresh_gallery_item(&id)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[derive(Deserialize)]
@@ -352,6 +656,55 @@ pub async fn open_file(app: AppHandle, path: PathBuf) -> CmdResult<()> {
         .map_err(err)
 }
 
+/// Expose a completed downloaded image to the webview's asset protocol for local previews.
+#[tauri::command]
+pub async fn media_preview_path(
+    core: State<'_, Core>,
+    app: AppHandle,
+    id: String,
+) -> CmdResult<String> {
+    let item = core
+        .item(&id)
+        .ok_or_else(|| "Media item not found".to_string())?;
+    if item.trashed
+        || item.status != prism_core::model::Status::Completed
+        || item.category != "images"
+    {
+        return Err("This item has no local image preview".into());
+    }
+    let name = Path::new(&item.file_name);
+    if !matches!(
+        name.components().collect::<Vec<_>>().as_slice(),
+        [Component::Normal(_)]
+    ) {
+        return Err("This item has an invalid file name".into());
+    }
+    let path = item.path();
+    let canonical_dir = item.save_dir.canonicalize().map_err(err)?;
+    let canonical_path = path.canonicalize().map_err(err)?;
+    if canonical_path.parent() != Some(canonical_dir.as_path()) {
+        return Err("The image is outside its download folder".into());
+    }
+    let extension = canonical_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(
+        extension.as_str(),
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "tif" | "tiff" | "heic"
+    ) {
+        return Err("This file type cannot be shown as an image preview".into());
+    }
+    if !canonical_path.is_file() {
+        return Err("The downloaded image is no longer available".into());
+    }
+    app.asset_protocol_scope()
+        .allow_file(&canonical_path)
+        .map_err(err)?;
+    Ok(canonical_path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn open_external_url(app: AppHandle, url: String) -> CmdResult<()> {
     let parsed = url::Url::parse(&url).map_err(err)?;
@@ -381,36 +734,145 @@ pub async fn reveal_path(app: AppHandle, path: PathBuf) -> CmdResult<()> {
 // ----- item control -----------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn start_items(core: State<'_, Core>, ids: Vec<String>) -> CmdResult<()> {
-    core.start_items(&ids);
+pub async fn start_items(
+    app: AppHandle,
+    core: State<'_, Core>,
+    connector: State<'_, Arc<TelegramConnector>>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    let core = core.inner().clone();
+    let mut normal = Vec::new();
+    for id in ids {
+        let Some(item) = core.item(&id) else { continue };
+        if item.kind == prism_core::model::ItemKind::Telegram {
+            if !configure_telegram_from_keyring(&app, &connector).await? {
+                return Err("Connect a Telegram account in Settings → Telegram first".into());
+            }
+            jobs.start(item, core.clone(), connector.inner().clone(), app.clone())
+                .await?;
+        } else {
+            normal.push(id);
+        }
+    }
+    core.start_items(&normal);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn pause_items(core: State<'_, Core>, ids: Vec<String>) -> CmdResult<()> {
-    core.pause_items(&ids);
+pub async fn pause_items(
+    core: State<'_, Core>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    let core = core.inner().clone();
+    let mut normal = Vec::new();
+    for id in ids {
+        let Some(item) = core.item(&id) else { continue };
+        if item.kind == prism_core::model::ItemKind::Telegram {
+            if jobs.pause(&id).await {
+                core.update_telegram_progress(
+                    &id,
+                    prism_core::model::Status::Paused,
+                    item.downloaded,
+                    item.size,
+                    0,
+                    None,
+                )
+                .map_err(err)?;
+            }
+        } else {
+            normal.push(id);
+        }
+    }
+    core.pause_items(&normal);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn pause_all(core: State<'_, Core>) -> CmdResult<()> {
+pub async fn pause_all(
+    core: State<'_, Core>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+) -> CmdResult<()> {
+    let core = core.inner().clone();
+    let telegram: Vec<_> = core
+        .bootstrap()
+        .items
+        .into_iter()
+        .filter(|item| {
+            item.kind == prism_core::model::ItemKind::Telegram && item.status.is_active()
+        })
+        .collect();
     core.pause_all();
+    for item in telegram {
+        if jobs.pause(&item.id).await {
+            core.update_telegram_progress(
+                &item.id,
+                prism_core::model::Status::Paused,
+                item.downloaded,
+                item.size,
+                0,
+                None,
+            )
+            .map_err(err)?;
+        }
+    }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn resume_all(core: State<'_, Core>) -> CmdResult<()> {
-    core.resume_all();
+pub async fn resume_all(
+    app: AppHandle,
+    core: State<'_, Core>,
+    connector: State<'_, Arc<TelegramConnector>>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+) -> CmdResult<()> {
+    let core = core.inner().clone();
+    let candidates: Vec<_> = core
+        .bootstrap()
+        .items
+        .into_iter()
+        .filter(|item| {
+            !item.trashed
+                && matches!(
+                    item.status,
+                    prism_core::model::Status::Paused
+                        | prism_core::model::Status::Failed
+                        | prism_core::model::Status::Idle
+                )
+        })
+        .collect();
+    let mut normal = Vec::new();
+    for item in candidates {
+        if item.kind == prism_core::model::ItemKind::Telegram {
+            if !configure_telegram_from_keyring(&app, &connector).await? {
+                return Err("Connect a Telegram account in Settings → Telegram first".into());
+            }
+            jobs.start(item, core.clone(), connector.inner().clone(), app.clone())
+                .await?;
+        } else {
+            normal.push(item.id);
+        }
+    }
+    core.start_items(&normal);
     Ok(())
 }
 
 #[tauri::command]
 pub async fn delete_items(
     core: State<'_, Core>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
     ids: Vec<String>,
     delete_files: bool,
     permanent: bool,
 ) -> CmdResult<()> {
+    for id in &ids {
+        if let Some(item) = core.item(id)
+            && item.kind == prism_core::model::ItemKind::Telegram
+        {
+            jobs.cancel(&item).await;
+        }
+    }
     core.delete_items(&ids, delete_files, permanent)
         .await
         .map_err(err)
@@ -492,10 +954,15 @@ pub async fn open_path(app: AppHandle, path: PathBuf) -> CmdResult<()> {
 #[tauri::command]
 pub async fn assign_to_queue(
     core: State<'_, Core>,
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
     ids: Vec<String>,
     queue_id: Option<String>,
 ) -> CmdResult<()> {
     core.assign_to_queue(&ids, queue_id);
+    jobs.admit_queued(core.inner().clone(), connector.inner().clone(), app)
+        .await;
     Ok(())
 }
 
@@ -523,13 +990,32 @@ pub async fn delete_queue(core: State<'_, Core>, id: String) -> CmdResult<Vec<Qu
 }
 
 #[tauri::command]
-pub async fn start_queue(core: State<'_, Core>, id: String) -> CmdResult<()> {
+pub async fn start_queue(
+    core: State<'_, Core>,
+    app: AppHandle,
+    connector: State<'_, Arc<TelegramConnector>>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+    id: String,
+) -> CmdResult<()> {
     core.start_queue(&id);
+    jobs.admit_queued(core.inner().clone(), connector.inner().clone(), app)
+        .await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn stop_queue(core: State<'_, Core>, id: String) -> CmdResult<()> {
+pub async fn stop_queue(
+    core: State<'_, Core>,
+    jobs: State<'_, crate::telegram_jobs::TelegramJobs>,
+    id: String,
+) -> CmdResult<()> {
+    for item in core.bootstrap().items.iter().filter(|item| {
+        item.kind == ItemKind::Telegram
+            && item.queue_id.as_deref() == Some(id.as_str())
+            && item.status.is_active()
+    }) {
+        let _ = jobs.pause(&item.id).await;
+    }
     core.stop_queue(&id);
     Ok(())
 }

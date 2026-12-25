@@ -130,9 +130,10 @@ Firefox `prism@prismdl.site` (and `prism@prism.dev`, used before 1.1.6).
   Flatpak browsers (`~/.var/app/<id>`) are reported `supported: false`; Snap Firefox works
   through the portal.
 * **macOS**: `~/Library/Application Support/{Google/Chrome, Google/Chrome Dev,
-  Google/Chrome Beta, Google/Chrome Canary, Google/Chrome for Testing, Chromium,
+  Google/Chrome Beta, Google/Chrome Canary, Google/ChromeForTesting, Chromium,
   Microsoft Edge, BraveSoftware/Brave-Browser, Vivaldi}/NativeMessagingHosts/` — each existing
-  Chrome channel gets the manifest, because Chrome reads it only from the channel being run
+  Chrome channel gets the manifest, because Chrome reads it only from the channel being run;
+  Chrome for Testing also gets the regular Chrome path for versions older than 146
   (registering only `Google/Chrome` makes Chrome Dev fail with "Specified native messaging
   host not found"). Opera → Chrome's dir + `Opera/` (unverified), Firefox and Zen →
   `~/Library/Application Support/Mozilla/NativeMessagingHosts/`, Waterfox → `Waterfox/` and

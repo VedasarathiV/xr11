@@ -78,21 +78,46 @@ jobs:
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             [ -n "${!v}" ] || unset "$v"
           done
-          # Signed in-app update bundles only for official releases (needs the signing key).
-          npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          # Signed update bundles require the updater key. Tag releases must publish them;
+          # manual builds can still produce installers when the key is not configured.
+          if [[ "$GITHUB_REF" == refs/tags/v* && -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY is required for tagged releases" >&2
+            exit 1
+          fi
+          BUILD_ARGS=(tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }})
+          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          fi
+          npx "${BUILD_ARGS[@]}"
       - name: Name the macOS update bundle per architecture
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           M=target/${{ matrix.target }}/release/bundle/macos
-          V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
-          A=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo aarch64 || echo x64)
-          mv "$M/xr11.app.tar.gz" "$M/xr11_${V}_${A}.app.tar.gz"
-          mv "$M/xr11.app.tar.gz.sig" "$M/xr11_${V}_${A}.app.tar.gz.sig"
+          if [[ -f "$M/xr11.app.tar.gz" && -f "$M/xr11.app.tar.gz.sig" ]]; then
+            V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+            A=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo aarch64 || echo x64)
+            mv "$M/xr11.app.tar.gz" "$M/xr11_${V}_${A}.app.tar.gz"
+            mv "$M/xr11.app.tar.gz.sig" "$M/xr11_${V}_${A}.app.tar.gz.sig"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "Signed macOS updater bundle missing for tagged release" >&2
+            exit 1
+          fi
       - name: Portable zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/make-portable.ps1 -Target ${{ matrix.target }}
+      - name: Verify release artifacts
+        shell: bash
+        run: |
+          UPDATER=false
+          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then UPDATER=true; fi
+          node scripts/verify-release-bundles.mjs \
+            --target '${{ matrix.target }}' \
+            --bundles '${{ matrix.bundles }}' \
+            --updater "$UPDATER"
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       - uses: actions/upload-artifact@v5
         with:
           name: prism-${{ matrix.name }}
@@ -106,7 +131,7 @@ jobs:
             target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
             target/${{ matrix.target }}/release/bundle/**/*.sig
             packaging/out/*.zip
-          if-no-files-found: ignore
+          if-no-files-found: error
       - uses: actions/upload-artifact@v5
         if: runner.os == 'Linux'
         with:

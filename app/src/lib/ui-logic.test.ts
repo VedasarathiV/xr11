@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gridTemplate, resolveColumns, toggleColumn } from "./columns";
-import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
+import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTelegramPrivateLink, isTorrentLink, looksLikeUrl, looksLikeVideoPage, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
 import { clickSelect, moveSelect } from "./selection";
@@ -86,6 +86,8 @@ describe("columns", () => {
 describe("present", () => {
   it("status and progress", () => {
     expect(statusView(item({ status: "failed", error: "403 Forbidden" })).detail).toBe("403 Forbidden");
+    expect(statusView(item(), { id: "a", status: "downloading", downloaded: 20, speed: 4, connections: 2, detail: "Server allows 2 connections" }).detail).toBe("Server allows 2 connections");
+    expect(statusView(item(), { id: "a", status: "downloading", downloaded: 20, speed: 4, connections: 2, serverLimit: 2 }).detail).toBe("Server allows 2 connections");
     expect(statusView(item(), { id: "a", status: "paused", downloaded: 1, speed: 0, connections: 0 }).label).toBe("Paused");
     expect(progressOf(item()).fraction).toBe(0.25);
     expect(progressOf(item({ size: null })).fraction).toBeNull();
@@ -107,6 +109,23 @@ describe("present", () => {
     expect(isTorrentLink("https://x.org/a.torrent?dl=1")).toBe(true);
     expect(isTorrentLink("magnet:?xt=urn:btih:1")).toBe(true);
     expect(extractUrls("# comment\nhttps://a.com/x.zip\r\nnot a url https://a.com/x.zip ftp://h/f")).toEqual(["https://a.com/x.zip", "ftp://h/f"]);
+    expect(extractUrls("File from Telegram: https://cdn.example.com/archive.zip")).toEqual(["https://cdn.example.com/archive.zip"]);
+    expect(extractUrls("Telegram files: (https://cdn.example.com/one.zip), https://cdn.example.com/two?token=abc.")).toEqual([
+      "https://cdn.example.com/one.zip",
+      "https://cdn.example.com/two?token=abc",
+    ]);
+  });
+  it("routes public Telegram posts to video capture and keeps private links out of URL downloads", () => {
+    for (const url of ["https://t.me/channel_name/123", "https://t.me/s/channel_name/123", "https://telegram.me/channel_name/123"]) {
+      expect(isTelegramPrivateLink(url)).toBe(false);
+      expect(looksLikeVideoPage(url)).toBe(true);
+    }
+    for (const url of ["https://t.me/c/123456/789", "https://t.me/+invitehash", "https://t.me/joinchat/invitehash"]) {
+      expect(isTelegramPrivateLink(url)).toBe(true);
+      expect(looksLikeVideoPage(url)).toBe(false);
+    }
+    expect(looksLikeVideoPage("https://t.me/channel_name")).toBe(false);
+    expect(isTelegramPrivateLink("https://example.com/c/123/456")).toBe(false);
   });
   it("base64 and truncation", () => {
     expect(bytesToBase64(new Uint8Array([77, 97, 110]))).toBe("TWFu");

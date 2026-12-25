@@ -239,7 +239,7 @@ async fn core_with_fake_tools(dir: &Path, fixture: &str) -> Core {
     std::fs::write(bin.join(format!("ffprobe{suffix}")), b"").unwrap();
     let core = core_in(dir).await;
     core.update_settings(
-        &json!({"video": {"ytdlpPath": ytdlp, "ffmpegPath": ffmpeg, "autoUpdate": false}}),
+        &json!({"video": {"ytdlpPath": ytdlp, "ffmpegPath": ffmpeg, "autoInstallTools": false}}),
     )
     .unwrap();
     core

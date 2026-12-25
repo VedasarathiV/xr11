@@ -149,21 +149,29 @@ impl VideoService {
         }
     }
 
-    /// Whether [`Self::ensure_tools`] has something to install: yt-dlp, deno or ffmpeg missing, a
-    /// yt-dlp from the system too old for YouTube (#43: a distribution's package without
-    /// `--js-runtimes`), or an ffmpeg from the system that doesn't run (#45: yt-dlp then stopped
-    /// at the end of a video with "ffmpeg not found").
+    /// Whether [`Self::ensure_tools`] has something required to install for this page. Deno is
+    /// needed only by YouTube's signature handling; other video sites can use yt-dlp without it.
+    /// A system yt-dlp without `--js-runtimes` is only replaced for a page that needs it.
     pub async fn needs_tools(&self) -> bool {
+        self.needs_tools_for_page(true).await
+    }
+
+    /// Whether tools are needed for a specific page. Deno and the newer yt-dlp runtime support
+    /// are only required for YouTube's signature handling.
+    pub async fn needs_tools_for_page(&self, needs_js_runtime: bool) -> bool {
         let o = self.options();
         let d = &self.inner.tools_dir;
         match tools::resolve(Tool::YtDlp, d, &o) {
             (None, ..) => return true,
-            (Some(p), ToolSource::System, _) if !self.ytdlp_knows_js_runtimes(&p).await => {
+            (Some(p), ToolSource::System, _)
+                if needs_js_runtime && !self.ytdlp_knows_js_runtimes(&p).await =>
+            {
                 return true;
             }
             _ => {}
         }
-        tools::resolve(Tool::Deno, d, &o).0.is_none() || self.ffmpeg_unusable().await
+        (needs_js_runtime && tools::resolve(Tool::Deno, d, &o).0.is_none())
+            || self.ffmpeg_unusable().await
     }
 
     /// ffmpeg or ffprobe is missing, or the system's ffmpeg doesn't run (a custom path stays the
@@ -224,6 +232,17 @@ impl VideoService {
         &self,
         progress: impl Fn(ToolProgress) + Send + Sync,
     ) -> Result<ToolStatus> {
+        self.ensure_tools_for_page(true, progress).await
+    }
+
+    /// Download tools needed for a page (SHA-256 verified). Deno and a newer system yt-dlp are
+    /// only required for YouTube's JavaScript signature handling. The settings page's explicit
+    /// "install tools" action calls [`Self::ensure_tools`] to install the complete toolset.
+    pub async fn ensure_tools_for_page(
+        &self,
+        needs_js_runtime: bool,
+        progress: impl Fn(ToolProgress) + Send + Sync,
+    ) -> Result<ToolStatus> {
         let _guard = self.inner.install_lock.lock().await;
         let o = self.options();
         let d = self.inner.tools_dir.clone();
@@ -234,13 +253,16 @@ impl VideoService {
         // (it then takes the system's place).
         let need_ytdlp = match tools::resolve(Tool::YtDlp, &d, &o) {
             (None, ..) => true,
-            (Some(p), ToolSource::System, _) => !self.ytdlp_knows_js_runtimes(&p).await,
+            (Some(p), ToolSource::System, _) => {
+                needs_js_runtime && !self.ytdlp_knows_js_runtimes(&p).await
+            }
             _ => false,
         };
         if need_ytdlp && let Err(e) = tools::install_ytdlp(&http, &d, o.channel, &progress).await {
             errors.push(format!("yt-dlp: {e}"));
         }
-        if tools::resolve(Tool::Deno, &d, &o).0.is_none()
+        if needs_js_runtime
+            && tools::resolve(Tool::Deno, &d, &o).0.is_none()
             && let Err(e) = tools::install_deno(&http, &d, &progress).await
         {
             errors.push(format!("deno: {e}"));

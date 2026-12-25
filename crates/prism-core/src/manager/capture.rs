@@ -7,8 +7,9 @@ use crate::events::*;
 use crate::ipc::{BoxFuture, IpcHandler};
 use crate::model::*;
 use crate::settings::{ConflictAction, Settings};
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// How a newly added download should begin.
@@ -90,6 +91,8 @@ pub struct CaptureDecision {
 pub struct BatchDecision {
     pub id: String,
     pub urls: Vec<String>,
+    /// Stable, 1-based positions chosen in the batch. This preserves intentional duplicates.
+    pub entry_indexes: Option<Vec<u32>>,
     pub save_dir: Option<PathBuf>,
     pub mode: StartMode,
 }
@@ -225,6 +228,49 @@ pub(crate) fn name_from_url(url: &str) -> String {
     } else {
         super::sanitize_name(&decoded)
     }
+}
+
+fn normalized_download_address(address: &str) -> Option<String> {
+    let mut url = url::Url::parse(address).ok()?;
+    url.set_fragment(None);
+    Some(url.to_string())
+}
+
+fn duplicate_download<'a>(
+    existing: impl IntoIterator<Item = &'a DownloadItem>,
+    capture: &CaptureInfo,
+) -> Option<DuplicateDownload> {
+    let addresses: HashSet<String> = [Some(capture.url.as_str()), capture.final_url.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter_map(normalized_download_address)
+        .collect();
+    if addresses.is_empty() {
+        return None;
+    }
+
+    existing
+        .into_iter()
+        .filter(|item| !item.trashed)
+        .filter(|item| {
+            [Some(item.url.as_str()), item.final_url.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter_map(normalized_download_address)
+                .any(|url| addresses.contains(&url))
+        })
+        .filter(|item| match item.status {
+            Status::Completed | Status::Failed => item.path().is_file(),
+            _ => true,
+        })
+        .max_by_key(|item| item.added_at)
+        .map(|item| DuplicateDownload {
+            id: item.id.clone(),
+            file_name: item.file_name.clone(),
+            save_dir: item.save_dir.clone(),
+            status: item.status,
+            finished_at: item.finished_at,
+        })
 }
 
 /// Extensions of the media files pages play and the video window saves.
@@ -406,6 +452,231 @@ impl Core {
         Ok(items)
     }
 
+    /// Register a file that another local protocol adapter has already downloaded.
+    ///
+    /// The completed file is inserted into the normal history/list, so the user can open,
+    /// reveal, categorize and remove it with the same controls as other xr11 downloads. The
+    /// source must be a Telegram message link; this does not start an HTTP job or read a remote
+    /// URL itself.
+    pub fn import_telegram_file(
+        &self,
+        file_path: PathBuf,
+        source_url: String,
+        description: String,
+    ) -> Result<DownloadItem> {
+        if !(source_url.starts_with("https://t.me/")
+            || source_url.starts_with("http://t.me/")
+            || source_url.starts_with("https://telegram.me/")
+            || source_url.starts_with("tg://privatepost?"))
+        {
+            return Err(anyhow!("Expected a Telegram message link"));
+        }
+        let path = file_path
+            .canonicalize()
+            .context("resolve downloaded Telegram file")?;
+        let metadata = path
+            .metadata()
+            .context("inspect downloaded Telegram file")?;
+        if !metadata.is_file() {
+            return Err(anyhow!("Telegram download is not a regular file"));
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| anyhow!("Telegram file name is not valid UTF-8"))?
+            .to_owned();
+        let settings = self.settings();
+        let mut item = self.build_item(
+            NewItem {
+                url: source_url,
+                file_name: Some(file_name),
+                description,
+                size: Some(metadata.len()),
+                ..Default::default()
+            },
+            &settings,
+        );
+        std::fs::create_dir_all(&item.save_dir).context("create Telegram download folder")?;
+        let mut destination = item.path();
+        if destination != path && destination.exists() {
+            let original = item.file_name.clone();
+            let (stem, extension) = original
+                .rsplit_once('.')
+                .filter(|(stem, extension)| !stem.is_empty() && !extension.is_empty())
+                .map(|(stem, extension)| (stem.to_owned(), Some(extension.to_owned())))
+                .unwrap_or((original.clone(), None));
+            let mut index = 1_u32;
+            while destination.exists() {
+                item.file_name = match &extension {
+                    Some(extension) => format!("{stem} ({index}).{extension}"),
+                    None => format!("{stem} ({index})"),
+                };
+                destination = item.path();
+                index = index.saturating_add(1);
+            }
+        }
+        if destination != path {
+            std::fs::rename(&path, &destination)
+                .context("move Telegram attachment into the download folder")?;
+        }
+        item.downloaded = metadata.len();
+        item.status = Status::Completed;
+        item.finished_at = Some(now_ms());
+        item.resumable = Some(false);
+        item.request = None;
+        item.position = self.next_position(None);
+        self.insert_items(vec![item.clone()])?;
+        self.emit(CoreEvent::Completed(item.clone()));
+        Ok(item)
+    }
+
+    /// Add a Telegram message as a normal xr11 list entry before starting its local transfer.
+    pub fn add_telegram_item(
+        &self,
+        source_url: String,
+        file_name: String,
+        size: Option<u64>,
+    ) -> Result<DownloadItem> {
+        if !(source_url.starts_with("https://t.me/")
+            || source_url.starts_with("http://t.me/")
+            || source_url.starts_with("https://telegram.me/")
+            || source_url.starts_with("http://telegram.me/")
+            || source_url.starts_with("tg://privatepost?"))
+        {
+            return Err(anyhow!("Expected a Telegram message link"));
+        }
+        let settings = self.settings();
+        let mut item = self.build_item(
+            NewItem {
+                url: source_url,
+                kind: Some(ItemKind::Telegram),
+                file_name: Some(file_name),
+                description: "Telegram attachment".into(),
+                size,
+                request: Some(serde_json::json!({"source": "telegram"})),
+                ..Default::default()
+            },
+            &settings,
+        );
+        if let Some(request) = item
+            .request
+            .as_mut()
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            let conflict = match settings.downloads.conflict {
+                crate::settings::ConflictAction::Ask => "ask",
+                crate::settings::ConflictAction::Rename => "rename",
+                crate::settings::ConflictAction::Overwrite => "overwrite",
+            };
+            request.insert(
+                "destination".into(),
+                serde_json::json!({"conflict": conflict}),
+            );
+        }
+        self.insert_items(vec![item.clone()])?;
+        Ok(item)
+    }
+
+    /// Apply the same existing-file prompt and rename policy as regular downloads before a
+    /// shell-managed Telegram transfer starts.
+    pub fn prepare_telegram_item(&self, id: &str) -> Result<Option<DownloadItem>> {
+        let item = self
+            .item(id)
+            .ok_or_else(|| anyhow!("unknown Telegram download"))?;
+        if item.kind != ItemKind::Telegram {
+            return Err(anyhow!("This is not a Telegram download"));
+        }
+        if self.hold_for_conflict(&item) {
+            return Ok(None);
+        }
+        let overwrite = item
+            .request
+            .as_ref()
+            .and_then(|request| request.get("destination"))
+            .and_then(|destination| destination.get("conflict"))
+            .and_then(serde_json::Value::as_str)
+            == Some("overwrite");
+        let destination = item.path();
+        if destination.exists() && !overwrite {
+            let file_name = item.file_name.clone();
+            let unique = prism_engine::filename::unique_path(
+                &item.save_dir,
+                &file_name,
+                ".telegram.part",
+                false,
+            )
+            .ok_or_else(|| anyhow!("Could not choose an unused Telegram download name"))?;
+            let file_name = unique
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| anyhow!("Could not choose an unused Telegram download name"))?
+                .to_owned();
+            self.with_item(id, |item| item.file_name = file_name);
+            return self
+                .item(id)
+                .map(Some)
+                .ok_or_else(|| anyhow!("unknown Telegram download"));
+        }
+        Ok(Some(item))
+    }
+
+    /// Update a desktop-managed Telegram job in the shared list and live-progress stream.
+    pub fn update_telegram_progress(
+        &self,
+        id: &str,
+        status: Status,
+        downloaded: u64,
+        size: Option<u64>,
+        speed: u64,
+        error: Option<String>,
+    ) -> Result<()> {
+        self.with_item(id, |item| {
+            item.status = status;
+            item.downloaded = downloaded;
+            if size.is_some() {
+                item.size = size;
+            }
+            item.error = error;
+            if status == Status::Downloading || status == Status::Connecting {
+                item.last_try_at = Some(now_ms());
+            }
+        })
+        .ok_or_else(|| anyhow!("unknown Telegram download"))?;
+        self.emit(CoreEvent::Progress(vec![Progress {
+            id: id.to_owned(),
+            status,
+            downloaded,
+            size,
+            speed,
+            eta_secs: size
+                .filter(|_| speed > 0)
+                .map(|total| total.saturating_sub(downloaded) / speed),
+            connections: 1,
+            target_connections: None,
+            server_limit: None,
+            detail: None,
+            fraction: None,
+        }]));
+        Ok(())
+    }
+
+    /// Complete a Telegram item after its partial file has been atomically moved into place.
+    pub fn finish_telegram_item(&self, id: &str, size: u64) -> Result<DownloadItem> {
+        self.with_item(id, |item| {
+            item.size = Some(size);
+            item.downloaded = size;
+            item.status = Status::Completed;
+            item.error = None;
+            item.finished_at = Some(now_ms());
+            item.resumable = Some(true);
+        });
+        let item = self
+            .item(id)
+            .ok_or_else(|| anyhow!("unknown Telegram download"))?;
+        self.emit(CoreEvent::Completed(item.clone()));
+        Ok(item)
+    }
+
     /// Open the "Download File" flow for a URL. The server is probed in the background
     /// and the dialog updates when the real name/size arrive.
     pub fn capture(&self, n: NewItem, source: CaptureSource) -> CaptureInfo {
@@ -521,7 +792,7 @@ impl Core {
             .save_dir
             .clone()
             .unwrap_or_else(|| self.resolve_save_dir(&settings, &category));
-        let info = CaptureInfo {
+        let mut info = CaptureInfo {
             id: new_id(),
             source,
             kind,
@@ -541,8 +812,11 @@ impl Core {
             probe_error: None,
             needs_auth: false,
             redirected_to_video: None,
+            duplicate: None,
         };
-        self.0.state.lock().captures.insert(
+        let mut st = self.0.state.lock();
+        info.duplicate = duplicate_download(st.items.values(), &info);
+        st.captures.insert(
             info.id.clone(),
             PendingCapture {
                 info: info.clone(),
@@ -553,6 +827,7 @@ impl Core {
                 fallback_name,
             },
         );
+        drop(st);
         self.emit(CoreEvent::CaptureRequested(info.clone()));
         if info.probing {
             match probed {
@@ -614,7 +889,7 @@ impl Core {
         let info = {
             let mut st = self.0.state.lock();
             let categories_list = st.categories.clone();
-            let Some(p) = st.captures.get_mut(id) else {
+            let Some(mut p) = st.captures.remove(id) else {
                 return;
             };
             p.info.probing = false;
@@ -652,7 +927,10 @@ impl Core {
                 }
             }
             p.info.exists = p.info.save_dir.join(&p.info.file_name).exists();
-            p.info.clone()
+            p.info.duplicate = duplicate_download(st.items.values(), &p.info);
+            let info = p.info.clone();
+            st.captures.insert(id.to_string(), p);
+            info
         };
         self.emit(CoreEvent::CaptureUpdated(info));
     }
@@ -785,8 +1063,9 @@ impl Core {
                 }
             }
         }
-        let mut seen = std::collections::HashSet::new();
-        entries.retain(|e| seen.insert(e.url.clone()));
+        for (position, entry) in entries.iter_mut().enumerate() {
+            entry.index = (position + 1) as u32;
+        }
         let info = BatchInfo {
             id: new_id(),
             title,
@@ -814,11 +1093,21 @@ impl Core {
             .batches
             .remove(&d.id)
             .ok_or_else(|| anyhow!("batch expired"))?;
-        let wanted: std::collections::HashSet<&String> = d.urls.iter().collect();
+        let exact_selection = d.entry_indexes.is_some();
+        let wanted_indexes: std::collections::HashSet<u32> =
+            d.entry_indexes.unwrap_or_default().into_iter().collect();
+        let wanted_urls: std::collections::HashSet<&String> = d.urls.iter().collect();
+        let mut legacy_seen = std::collections::HashSet::new();
         let entries: Vec<NewItem> = batch
             .entries
             .iter()
-            .filter(|e| wanted.contains(&e.url))
+            .filter(|e| {
+                if exact_selection {
+                    wanted_indexes.contains(&e.index)
+                } else {
+                    wanted_urls.contains(&e.url) && legacy_seen.insert(e.url.clone())
+                }
+            })
             .map(|e| NewItem {
                 url: e.url.clone(),
                 file_name: Some(e.file_name.clone()),
@@ -1276,19 +1565,17 @@ impl Core {
                         None => {
                             core.capture_probed(n, source, None, None);
                         }
-                        Some(mode) => {
-                            match core.add_items(vec![n], mode) {
-                                Ok(items) => {
-                                    if let Some(first) = items.first() {
-                                        core.emit(CoreEvent::Notify {
-                                            title: "Download added".into(),
-                                            body: first.file_name.clone(),
-                                        });
-                                    }
+                        Some(mode) => match core.add_items(vec![n], mode) {
+                            Ok(items) => {
+                                if let Some(first) = items.first() {
+                                    core.emit(CoreEvent::Notify {
+                                        title: "Download added".into(),
+                                        body: first.file_name.clone(),
+                                    });
                                 }
-                                Err(e) => tracing::error!("could not add the download: {e:#}"),
                             }
-                        }
+                            Err(e) => tracing::error!("could not add the download: {e:#}"),
+                        },
                     }
                 }
             }
@@ -1447,8 +1734,7 @@ impl Core {
                     if let Some(crate::huggingface::Link::Repo(_)) =
                         crate::huggingface::parse(&n.url, &server)
                     {
-                        let info =
-                            self.capture_probed(n, CaptureSource::Browser, None, None);
+                        let info = self.capture_probed(n, CaptureSource::Browser, None, None);
                         return serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id});
                     }
                 }
@@ -1518,6 +1804,7 @@ impl Core {
                                         .map(String::from)
                                 };
                                 Some(BatchEntry {
+                                    index: 0,
                                     file_name: str_of("filename").unwrap_or_default(),
                                     size: e.get("fileSize").and_then(|v| v.as_u64()),
                                     mime: str_of("mime"),
@@ -1841,6 +2128,8 @@ const VIDEO_SITES: &[&str] = &[
     "snapchat.com",
     "hotstar.com",
     "jiohotstar.com",
+    "t.me",
+    "telegram.me",
 ];
 
 /// Pages of sites whose yt-dlp extractor only reads single posts (LinkedIn, Instagram): a
@@ -1913,6 +2202,20 @@ pub(crate) fn readable_probe_error(raw: &str) -> String {
     if login.iter().any(|w| m.contains(w)) {
         return "The site wants you to sign in to show this video. Sign in in your browser and try again.".into();
     }
+    if m.contains("http error 429") || m.contains("too many requests") || m.contains("rate limit") {
+        return "The video site is rate limiting requests. Wait a bit, then retry the download."
+            .into();
+    }
+    if m.contains("http error 410")
+        || m.contains("url has expired")
+        || m.contains("link has expired")
+        || m.contains("signature expired")
+    {
+        return "This video's download link expired. Reopen its page to get a fresh link, then try again.".into();
+    }
+    if m.contains("http error 403") || m.contains("http error 401") {
+        return "The video site denied access. Sign in to the site in your browser, then retry with that browser selected under Video & streams → Cookies from browser.".into();
+    }
     if m.contains("unsupported url") {
         return "This page doesn't show a single video xr11 can read. Point at the video in a post, or open the video's own page.".into();
     }
@@ -1928,8 +2231,22 @@ pub(crate) fn readable_probe_error(raw: &str) -> String {
     if gone.iter().any(|w| m.contains(w)) {
         return "This video is private or not available.".into();
     }
-    if m.contains("unable to extract") || m.contains("unable to download") {
+    if m.contains("http error 404")
+        || m.contains("private")
+        || m.contains("video unavailable")
+        || m.contains("video is unavailable")
+        || m.contains("video is not available")
+        || m.contains("not available in your")
+        || m.contains("no longer available")
+        || m.contains("has been removed")
+    {
+        return "This video is no longer available at that address. Copy a fresh link from the source page if it is still available.".into();
+    }
+    if m.contains("unable to extract") {
         return "xr11 couldn't find the video on this page (the site may have changed; xr11 updates its video tool by itself).".into();
+    }
+    if m.contains("unable to download") {
+        return "The video site couldn't provide the media file. Refresh the page and retry; if it keeps failing, update yt-dlp under Settings → Video & streams.".into();
     }
     let first = raw
         .split(['\n', ';'])
@@ -1942,6 +2259,17 @@ pub(crate) fn readable_probe_error(raw: &str) -> String {
         .trim_end_matches([',', '.', ' ']);
     let short: String = first.chars().take(160).collect();
     format!("xr11 couldn't read this page: {short}.")
+}
+
+/// yt-dlp can print a full troubleshooting report when a transfer fails. Keep the useful
+/// diagnosis and describe it as a transfer error rather than a page probe.
+pub(crate) fn readable_download_error(raw: &str) -> String {
+    let message = readable_probe_error(raw);
+    message.replacen(
+        "xr11 couldn't read this page:",
+        "xr11 couldn't finish downloading this video:",
+        1,
+    )
 }
 
 /// `a` is an older version than `b` (dotted numbers; anything unparsable compares as 0).
@@ -2014,6 +2342,12 @@ pub(crate) fn is_video_page(url: &str) -> bool {
         return false;
     };
     let host = host.trim_start_matches("www.").trim_start_matches("m.");
+    // Public Telegram message previews expose an embeddable media URL that yt-dlp can resolve.
+    // Keep this to individual public posts; channel pages, invite links, and private /c/ links
+    // are not downloadable through the public preview extractor.
+    if host == "t.me" || host == "telegram.me" {
+        return is_telegram_public_post(&u);
+    }
     let direct = matches!(
         ItemKind::from_url(url),
         ItemKind::Hls | ItemKind::Dash | ItemKind::Torrent
@@ -2023,6 +2357,26 @@ pub(crate) fn is_video_page(url: &str) -> bool {
         && VIDEO_SITES
             .iter()
             .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+}
+
+fn is_telegram_public_post(url: &url::Url) -> bool {
+    let Some(parts) = url
+        .path_segments()
+        .map(|segments| segments.filter(|part| !part.is_empty()).collect::<Vec<_>>())
+    else {
+        return false;
+    };
+    let (channel, message) = match parts.as_slice() {
+        [channel, message] => (*channel, *message),
+        [scope, channel, message] if *scope == "s" => (*channel, *message),
+        _ => return false,
+    };
+    channel != "c"
+        && !channel.starts_with('+')
+        && !channel.is_empty()
+        && !message.is_empty()
+        && message.bytes().all(|b| b.is_ascii_digit())
+        && message.bytes().any(|b| b != b'0')
 }
 
 /// Map a `prism_video::Probe` to the `probeVideo` reply the extension renders.
@@ -2092,6 +2446,11 @@ impl IpcHandler for Core {
         let core = self.clone();
         Box::pin(async move { core.handle_message(message).await })
     }
+
+    fn control(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+        let core = self.clone();
+        Box::pin(async move { core.handle_control(message).await })
+    }
 }
 
 #[cfg(test)]
@@ -2121,7 +2480,9 @@ mod tests {
         assert!(is_video_page(
             "https://www.hotstar.com/in/movies/hridayam/1260083403/"
         ));
-        assert!(is_video_page("https://www.jiohotstar.com/movies/hridayam/1260083403"));
+        assert!(is_video_page(
+            "https://www.jiohotstar.com/movies/hridayam/1260083403"
+        ));
         assert!(!is_video_page("https://example.com/video.mp4"));
         assert!(!is_video_page("https://cdn.vimeo.com/file.mp4"));
         assert!(!is_video_page("https://notyoutube.com/watch"));

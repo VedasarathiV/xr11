@@ -31,6 +31,10 @@ export function EmptyState() {
     title = t("Trash is empty");
     text = t("Deleted downloads stay here until you empty the trash, so you can restore them.");
     cta = null;
+  } else if (view.kind === "library") {
+    icon = "grid";
+    title = t("No media yet");
+    text = t("Completed images, videos, and audio will appear here.");
   } else if (view.kind === "queue") {
     icon = "queue";
     title = queueName != null ? t("{queue} is empty", { queue: queueName }) : t("This queue is empty");

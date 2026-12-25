@@ -7,6 +7,8 @@ import { bytesToBase64, categoryForFiles, extractUrls } from "./present";
 import { useApp } from "./store";
 import { attempt, toast } from "./ui";
 
+const URL_LIST_EXTENSIONS = new Set(["txt", "text", "list", "urls"]);
+
 /** Shared by the main window and the drop zone. */
 export async function handleDrop(dt: DataTransfer) {
   const files = Array.from(dt.files).filter((f) => f.name.toLowerCase().endsWith(".torrent"));
@@ -24,5 +26,19 @@ export async function handleDrop(dt: DataTransfer) {
   // The core opens the Download Links window for the batch itself (#37).
   else if (urls.length > 1) await attempt(api.batchFromText(urls.join("\n")), t("Could not add the links"));
   else if (!files.length && text.trim()) toast(t("Nothing to download"), { kind: "error", body: t("The dropped text contains no http(s), ftp or magnet address.") });
+}
+
+/** Import URL-list files dropped from the desktop shell. */
+export async function handleDroppedPaths(paths: string[]) {
+  const seen = new Set<string>();
+  const lists: string[] = [];
+  for (const path of paths) {
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const name = path.split(/[\\/]/).pop() ?? "";
+    const extension = name.includes(".") ? name.split(".").pop()?.toLowerCase() : "";
+    if (extension && URL_LIST_EXTENSIONS.has(extension)) lists.push(path);
+  }
+  if (lists.length) await attempt(api.batchFromFiles(lists), t("Could not build the list"));
 }
 

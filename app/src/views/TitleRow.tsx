@@ -31,6 +31,7 @@ export function TitleRow() {
       if (view.kind === "queue") return i.queueId === view.id;
       if (view.kind === "grabber") return i.grabberProject === view.id;
       if (view.kind === "status") return view.id === "finished" ? i.status === "completed" : view.id === "unfinished" ? i.status !== "completed" : true;
+      if (view.kind === "library") return i.status === "completed" && ["images", "video", "music"].includes(i.category);
       return true;
     });
     const f = (k: StatusFilter) => scoped.filter((i) => matchesFilter(st.progress[i.id]?.status ?? i.status, k)).length;
@@ -89,26 +90,31 @@ export function TitleRow() {
         </button>
       )}
       <span className="spacer" />
-      <Segmented<StatusFilter>
-        label={t("Filter by status")}
-        value={filter}
-        onChange={(f) => useUi.getState().setFilter(f)}
-        options={[
-          { value: "all", label: t("All"), count: stats.byFilter.all },
-          { value: "active", label: t("Active"), count: stats.byFilter.active },
-          { value: "queued", label: t("Waiting"), count: stats.byFilter.queued },
-          { value: "completed", label: t("Completed"), count: stats.byFilter.completed },
-          { value: "failed", label: t("Failed"), count: stats.byFilter.failed },
-        ]}
-      />
-      <IconButton
-        variant="button"
-        icon={density === "compact" ? "list" : "grid"}
-        size={16}
-        label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
-        onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
-      />
-      <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, [{ heading: t("Visible columns") }, ...columns()])} />
+      {view.kind !== "library" && (
+        <>
+          <Segmented<StatusFilter>
+            label={t("Filter by status")}
+            value={filter}
+            onChange={(f) => useUi.getState().setFilter(f)}
+            options={[
+              { value: "all", label: t("All"), count: stats.byFilter.all },
+              { value: "active", label: t("Active"), count: stats.byFilter.active },
+              { value: "queued", label: t("Waiting"), count: stats.byFilter.queued },
+              { value: "completed", label: t("Completed"), count: stats.byFilter.completed },
+              { value: "failed", label: t("Failed"), count: stats.byFilter.failed },
+            ]}
+          />
+          <IconButton
+            className="titlerow__hide-narrow"
+            variant="button"
+            icon={density === "compact" ? "list" : "grid"}
+            size={16}
+            label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
+            onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
+          />
+          <IconButton className="titlerow__hide-narrow" variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, [{ heading: t("Visible columns") }, ...columns()])} />
+        </>
+      )}
     </div>
   );
 }

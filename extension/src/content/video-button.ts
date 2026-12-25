@@ -280,7 +280,7 @@ export class VideoButton {
     this.wrap = document.createElement('div');
     this.wrap.className = 'wrap';
     this.wrap.innerHTML = `
-      <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Download this video with xr11 · drag to move, double-click resets">
+      <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" aria-live="polite" aria-label="Download this video with xr11" title="Download this video with xr11 · drag to move, double-click resets">
         ${xr11Mark(18)}<span class="label">Download</span><span class="chev">${icons.chevronDown(14)}</span>
       </button>
       <div class="menu glass" role="menu"></div>`;
@@ -441,7 +441,9 @@ export class VideoButton {
             if (!this.menuOpen) this.hide(true);
           } else if (this.current === v && this.context(v).key === contextKey) {
             this.pill.disabled = false;
+            this.pill.removeAttribute('aria-busy');
             this.pill.title = 'Download this video with xr11 · drag to move, double-click resets';
+            this.pill.setAttribute('aria-label', 'Download this video with xr11');
             this.pill.querySelector('.label')!.textContent = 'Download';
           }
         }).then(done, done);
@@ -451,6 +453,8 @@ export class VideoButton {
     }, 400);
     this.resetPill();
     this.pill.disabled = true;
+    this.pill.setAttribute('aria-busy', 'true');
+    this.pill.setAttribute('aria-label', 'Checking whether this video can be downloaded');
     this.pill.title = 'Checking whether this video can be downloaded';
     this.pill.querySelector('.label')!.textContent = 'Checking…';
     this.position();
@@ -693,23 +697,40 @@ export class VideoButton {
     const ctx = this.context();
     this.closeMenu();
     const label = this.pill.querySelector('.label')!;
+    this.pill.disabled = true;
+    this.pill.setAttribute('aria-busy', 'true');
+    this.pill.setAttribute('aria-label', 'Sending download to xr11');
     label.textContent = 'Sending…';
-    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
-    if (r?.ok) {
-      this.pill.classList.add('done');
-      label.textContent = 'Sent to xr11';
-      this.pill.querySelector('.chev')!.innerHTML = icons.check(14);
-    } else {
+    try {
+      const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
+      if (r?.ok) {
+        this.pill.setAttribute('aria-label', 'Download sent to xr11');
+        this.pill.classList.add('done');
+        label.textContent = 'Sent to xr11';
+        this.pill.querySelector('.chev')!.innerHTML = icons.check(14);
+      } else {
+        this.pill.setAttribute('aria-label', r?.error ? 'xr11 unavailable' : 'Download failed');
+        this.pill.classList.add('err');
+        label.textContent = r?.error ? 'xr11 unavailable' : 'Failed';
+        this.pill.title = r?.error ?? 'Could not reach xr11';
+      }
+    } catch (error) {
+      this.pill.setAttribute('aria-label', 'Download failed');
       this.pill.classList.add('err');
-      label.textContent = r?.error ? 'xr11 unavailable' : 'Failed';
-      this.pill.title = r?.error ?? 'Could not reach xr11';
+      label.textContent = 'Failed';
+      this.pill.title = error instanceof Error ? error.message : 'Could not reach xr11';
+    } finally {
+      this.pill.disabled = false;
+      this.pill.removeAttribute('aria-busy');
+      setTimeout(() => this.resetPill(), 2200);
     }
-    setTimeout(() => this.resetPill(), 2200);
   }
 
   private resetPill(): void {
     if (!this.host) return;
     this.pill.classList.remove('done', 'err');
+    this.pill.removeAttribute('aria-busy');
+    this.pill.setAttribute('aria-label', 'Download this video with xr11');
     this.pill.title = 'Download this video with xr11';
     this.pill.querySelector('.label')!.textContent = 'Download';
     this.pill.querySelector('.chev')!.innerHTML = icons.chevronDown(14);

@@ -20,6 +20,7 @@ import type {
 /** Sidebar selection: a category, a status group, a queue, a grabber project or trash. */
 export type View =
   | { kind: "all" }
+  | { kind: "library" }
   | { kind: "category"; id: string }
   | { kind: "status"; id: "unfinished" | "finished" | "active" | "failed" }
   | { kind: "queue"; id: string }
@@ -229,7 +230,7 @@ export function applyAppearance(s: Settings) {
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
   root.dataset.theme = theme;
-  root.dataset.accent = a.accent || "steel";
+  root.dataset.accent = a.accent || "amber";
   root.dataset.density = a.density;
   root.classList.toggle("no-blur", a.reduceTransparency);
   const reduced =
@@ -281,6 +282,9 @@ export function visibleItems(st: AppState): DownloadItem[] {
         if (view.id === "active" && !isActive(i.status) && i.status !== "queued") return false;
         if (view.id === "failed" && i.status !== "failed") return false;
         break;
+      case "library":
+        if (i.status !== "completed" || !["images", "video", "music"].includes(i.category)) return false;
+        break;
       case "queue":
         if (i.queueId !== view.id) return false;
         break;
@@ -329,14 +333,17 @@ export function visibleItems(st: AppState): DownloadItem[] {
 }
 
 export function counts(st: AppState) {
-  const c = { all: 0, unfinished: 0, finished: 0, active: 0, failed: 0, trash: 0, byCategory: {} as Record<string, number>, byQueue: {} as Record<string, number> };
+  const c = { all: 0, unfinished: 0, finished: 0, media: 0, active: 0, failed: 0, trash: 0, byCategory: {} as Record<string, number>, byQueue: {} as Record<string, number> };
   for (const i of Object.values(st.items)) {
     if (i.trashed) {
       c.trash++;
       continue;
     }
     c.all++;
-    if (i.status === "completed") c.finished++;
+    if (i.status === "completed") {
+      c.finished++;
+      if (["images", "video", "music"].includes(i.category)) c.media++;
+    }
     else c.unfinished++;
     if (isActive(i.status) || i.status === "queued") c.active++;
     if (i.status === "failed") c.failed++;

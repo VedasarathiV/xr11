@@ -4,10 +4,10 @@
 //   npm run build && cargo build -p prism-native-host --release && npm run e2e
 //
 // Env: PRISM_E2E_HEADED=1 to watch, PRISM_HOST_EXE=<path> to use another host binary,
-//      PRISM_E2E_BROWSERS=chromium[,chrome] registry keys to register (Windows).
+//      PRISM_E2E_BROWSERS=chrome-for-testing[,chrome] host registrations to use.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,10 +25,11 @@ const hostExe =
   process.env.PRISM_HOST_EXE ??
   [join(repo, 'target', 'release', 'prism-native-host.exe'), join(repo, 'target', 'release', 'prism-native-host'), join(repo, 'target', 'debug', 'prism-native-host.exe'), join(repo, 'target', 'debug', 'prism-native-host')].find(existsSync);
 const headed = process.env.PRISM_E2E_HEADED === '1';
+const debugChrome = process.env.PRISM_E2E_CHROME_DEBUG === '1';
 // Optional: a specific Chromium/Chrome-for-Testing executable (branded Chrome/Edge can't side-load extensions).
 const chromePath = process.env.PRISM_E2E_CHROME_PATH;
-// Playwright's Chromium (a Chrome for Testing build) reads HKCU\Software\Chromium\NativeMessagingHosts.
-const browsers = process.env.PRISM_E2E_BROWSERS ?? 'chromium';
+// Playwright launches Chrome for Testing; native-host registration is platform-specific.
+const browsers = process.env.PRISM_E2E_BROWSERS ?? 'chrome-for-testing';
 
 if (!existsSync(join(extDir, 'manifest.json'))) throw new Error('build the extension first: npm run build');
 if (!hostExe) throw new Error('build the host first: cargo build -p prism-native-host --release');
@@ -92,6 +93,7 @@ const dataDir = join(tmp, 'data');
 const profile = join(tmp, 'profile');
 const nmDir = join(tmp, 'nm');
 const dlDir = join(tmp, 'downloads');
+const hostEnv = { ...process.env, PRISM_DATA_DIR: dataDir };
 const backups = {};
 const parentExisted = {};
 let context;
@@ -108,14 +110,28 @@ try {
       backups[b] = regRead(REG_KEYS[b]);
       parentExisted[b] = regExists(parentOf(REG_KEYS[b]));
     }
+    const reg = execFileSync(hostExe, ['register', '--browsers', browsers, '--manifest-dir', nmDir, '--extension-id-chrome', EXPECTED_ID], {
+      encoding: 'utf8',
+      env: hostEnv,
+    });
+    const regStatus = JSON.parse(reg);
+    assert.ok(regStatus.every((s) => s.registered && s.pointsToThisHost), `registration failed: ${reg}`);
+    console.log(`  registered host for: ${regStatus.map((s) => `${s.browser} (${s.location})`).join(', ')}`);
+  } else {
+    // Chromium resolves user-level native manifests under the active user-data
+    // directory. Playwright supplies a disposable one, so write the test host
+    // there instead of touching the developer's real browser registration.
+    const manifestDir = join(profile, 'NativeMessagingHosts');
+    mkdirSync(manifestDir, { recursive: true });
+    writeFileSync(join(manifestDir, 'com.xr11.host.json'), JSON.stringify({
+      name: 'com.xr11.host',
+      description: 'xr11 e2e test native messaging host',
+      path: hostExe,
+      type: 'stdio',
+      allowed_origins: [`chrome-extension://${EXPECTED_ID}/`],
+    }, null, 2));
+    console.log(`  registered host in isolated browser profile: ${manifestDir}`);
   }
-  const reg = execFileSync(hostExe, ['register', '--browsers', browsers, '--manifest-dir', nmDir, '--extension-id-chrome', EXPECTED_ID], {
-    encoding: 'utf8',
-    env: { ...process.env, PRISM_DATA_DIR: dataDir },
-  });
-  const regStatus = JSON.parse(reg);
-  assert.ok(regStatus.every((s) => s.registered && s.pointsToThisHost), `registration failed: ${reg}`);
-  console.log(`  registered host for: ${regStatus.map((s) => `${s.browser} (${s.location})`).join(', ')}`);
 
   const t0 = Date.now();
   context = await chromium.launchPersistentContext(profile, {
@@ -123,8 +139,12 @@ try {
     headless: !headed,
     acceptDownloads: true,
     downloadsPath: dlDir,
-    args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
-    env: { ...process.env, PRISM_DATA_DIR: dataDir, PRISM_APP_PATH: join(tmp, 'no-app.exe'), PRISM_HOST_DEBUG: '1' },
+    args: [
+      `--disable-extensions-except=${extDir}`,
+      `--load-extension=${extDir}`,
+      ...(debugChrome ? ['--enable-logging=stderr', '--log-level=1'] : []),
+    ],
+    env: { ...hostEnv, PRISM_APP_PATH: join(tmp, 'no-app.exe'), PRISM_HOST_DEBUG: '1' },
     viewport: { width: 1280, height: 900 },
   });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10000 }));
@@ -136,6 +156,9 @@ try {
   });
 
   await step('service worker says hello to the app through the native host', async () => {
+    // Trigger explicitly: a fresh unpacked MV3 extension does not reliably run
+    // onInstalled before the first test assertion on every Chromium build.
+    await sw.evaluate(() => globalThis.__prism.hello(true, true));
     const { msg } = await mock.waitFor((m) => m.type === 'hello', 10000);
     assert.equal(msg.protocol, 1);
     assert.equal(msg.noLaunch, true);
@@ -372,7 +395,7 @@ try {
       const own = await openMenu(`${site.origin}/hls.html`, master);
       assert.ok(own.waited < 4500, `the menu waited ${own.waited} ms for a hung manifest`);
       assert.deepEqual(own.labels.slice(0, 3), ['1080p', '720p', '360p'], `menu: ${own.labels.join(' | ')}`);
-      assert.equal(own.labels.length, 4, `the hung manifest keeps one entry: ${own.labels.join(' | ')}`);
+      assert.equal(own.labels.length, 3, `the hung manifest should be hidden after its probe times out: ${own.labels.join(' | ')}`);
       const probe = (await mock.waitFor((m) => m.type === 'probeStream' && m.url === master, 3000, { since: own.since })).msg;
       assert.equal(probe.kind, 'hls');
       assert.match(probe.cookies, /(^|; )strictsess=s1(;|$)/, `the site's own manifest lost the Strict cookie: ${probe.cookies}`);
@@ -513,7 +536,7 @@ try {
       }
       await li.close();
       assert.deepEqual(fromCards, ['/feed/update/urn:li:share:7500000000000000033', '/feed/update/urn:li:ugcPost:7500000000000000011', '/search/results/content/?keywords=demo']);
-      // While a slow post is being read, "Best quality" is offered at once and sends `best`.
+      // On a timeline, "Best quality" uses the hovered post after its protection scan completes.
       const slow = await context.newPage();
       await slow.goto(`${site.origin}/home`);
       await slow.locator('#t4').scrollIntoViewIfNeeded();
@@ -524,16 +547,16 @@ try {
       await sp.waitFor({ state: 'visible', timeout: 3000 });
       const t0 = Date.now();
       await sp.click();
-      const bestItem = slow.locator('[data-prism-video-button] .item[data-id="best"]');
-      await bestItem.waitFor({ state: 'visible', timeout: 1000 });
+      const bestItem = slow.locator('[data-prism-video-button] .item[data-id="__best"]');
+      await bestItem.waitFor({ state: 'visible', timeout: 5000 });
       const shownAfter = Date.now() - t0;
       const loading = await slow.locator('[data-prism-video-button] .loading').count();
       await bestItem.click();
       const { msg: bestMsg } = await mock.waitFor((m) => m.type === 'video' && m.formatId === 'best', 3000, { since: t0 });
       assert.equal(bestMsg.pageUrl, `${site.origin}/carol/status/333`);
-      assert.equal(loading, 1, 'still loading the list when Best quality was offered');
+      assert.equal(loading, 0, 'protection scan must complete before Best quality is offered');
       await slow.close();
-      return `probed and sent ${msg.pageUrl.replace(site.origin, '')}; tile → ${probed[0]}; LinkedIn post → ${probed[1]}; LinkedIn cards → ${fromCards.join(', ')}; Best quality shown after ${shownAfter} ms (list still loading) → sent formatId "best"`;
+      return `probed and sent ${msg.pageUrl.replace(site.origin, '')}; tile → ${probed[0]}; LinkedIn post → ${probed[1]}; LinkedIn cards → ${fromCards.join(', ')}; Best quality shown after ${shownAfter} ms (protection scan complete) → sent formatId "best"`;
     } finally {
       await tl.close();
       await sw.evaluate(() => globalThis.__prism.hello(true, true));
@@ -677,10 +700,12 @@ try {
   await context?.close().catch(() => {});
   await mock?.close().catch(() => {});
   await site?.close().catch(() => {});
-  try {
-    execFileSync(hostExe, ['unregister', '--browsers', browsers, '--manifest-dir', nmDir], { stdio: 'ignore', env: { ...process.env, PRISM_DATA_DIR: dataDir } });
-  } catch {
-    /* ignore */
+  if (process.platform === 'win32') {
+    try {
+      execFileSync(hostExe, ['unregister', '--browsers', browsers, '--manifest-dir', nmDir], { stdio: 'ignore', env: hostEnv });
+    } catch {
+      /* ignore */
+    }
   }
   for (const [b, v] of Object.entries(backups)) regRestore(REG_KEYS[b], v);
   // Remove the NativeMessagingHosts key we created if it is empty again.
@@ -695,6 +720,11 @@ try {
   if (existsSync(log)) {
     const lines = readFileSync(log, 'utf8').trim().split('\n');
     console.log(`  host log (${lines.length} lines, last 5):\n    ${lines.slice(-5).join('\n    ')}`);
+  }
+  const chromeLog = join(profile, 'chrome_debug.log');
+  if (debugChrome && existsSync(chromeLog)) {
+    const lines = readFileSync(chromeLog, 'utf8').split('\n').filter((line) => /native_messag|launch_context/i.test(line));
+    if (lines.length) console.log(`  Chrome native-messaging log:\n    ${lines.slice(-20).join('\n    ')}`);
   }
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

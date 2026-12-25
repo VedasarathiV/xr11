@@ -157,7 +157,10 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
                         if working < cap {
                             learned = Some(working);
                             ctx.host_limits.record(&ctx.host, working);
-                            ctx.job.emit(DownloadEvent::ServerLimitDetected { connections: working as u32 });
+                            ctx.job.emit(DownloadEvent::ServerLimitDetected {
+                                host: ctx.host.clone(),
+                                connections: working as u32,
+                            });
                             tracing::info!(host = %ctx.host, connections = working, "server connection limit detected");
                         }
                         // Rate limiting (Retry-After) punishes eager probing: back off longer.

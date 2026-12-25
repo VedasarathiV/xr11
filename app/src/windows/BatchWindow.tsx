@@ -19,7 +19,8 @@ const CLIPBOARD_TITLE = tk("Links from clipboard");
 
 export default function BatchWindow({ id }: { id: string }) {
   const [batch, setBatch] = useState<BatchInfo | null>(null);
-  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [cat, setCat] = useState("all");
   const [ext, setExt] = useState("");
   const [dir, setDir] = useState("");
@@ -30,11 +31,34 @@ export default function BatchWindow({ id }: { id: string }) {
   useEffect(() => {
     void api.getBatch(id).then((b) => {
       setBatch(b);
-      if (b) setChecked(new Set(b.entries.map((e) => e.url)));
+      if (b) {
+        const seen = new Set<string>();
+        const selected = b.entries.filter((entry) => {
+          const key = duplicateKey(entry.url);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        setChecked(new Set(selected.map((entry) => entry.index)));
+      }
     });
   }, [id]);
 
-  const entries = useMemo(() => batch?.entries ?? [], [batch]);
+  const allEntries = useMemo(() => batch?.entries ?? [], [batch]);
+  const duplicateIndexes = useMemo(() => {
+    const seen = new Set<string>();
+    const duplicates = new Set<number>();
+    for (const entry of allEntries) {
+      const key = duplicateKey(entry.url);
+      if (seen.has(key)) duplicates.add(entry.index);
+      else seen.add(key);
+    }
+    return duplicates;
+  }, [allEntries]);
+  const entries = useMemo(
+    () => (skipDuplicates ? allEntries.filter((entry) => !duplicateIndexes.has(entry.index)) : allEntries),
+    [allEntries, duplicateIndexes, skipDuplicates],
+  );
   const byCat = useMemo(() => {
     const m: Record<string, number> = {};
     for (const e of entries) m[e.category || "other"] = (m[e.category || "other"] ?? 0) + 1;
@@ -51,18 +75,18 @@ export default function BatchWindow({ id }: { id: string }) {
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 44,
     overscan: 8,
-    getItemKey: (i) => shown[i]?.url ?? i,
+    getItemKey: (i) => shown[i]?.index ?? i,
   });
-  const sel = entries.filter((e) => checked.has(e.url));
-  const allShown = shown.length > 0 && shown.every((e) => checked.has(e.url));
+  const sel = entries.filter((e) => checked.has(e.index));
+  const allShown = shown.length > 0 && shown.every((e) => checked.has(e.index));
   const setAll = (on: boolean) => {
     const n = new Set(checked);
-    shown.forEach((e) => (on ? n.add(e.url) : n.delete(e.url)));
+    shown.forEach((e) => (on ? n.add(e.index) : n.delete(e.index)));
     setChecked(n);
   };
   const confirm = async (mode: StartMode) => {
     setBusy(true);
-    const n = await attempt(api.confirmBatch({ id, urls: sel.map((e) => e.url), saveDir: dir || undefined, mode }), t("Could not add the downloads"));
+    const n = await attempt(api.confirmBatch({ id, urls: [], entryIndexes: sel.map((e) => e.index), saveDir: dir || undefined, mode }), t("Could not add the downloads"));
     setBusy(false);
     if (n !== undefined) void win.close();
   };
@@ -88,9 +112,22 @@ export default function BatchWindow({ id }: { id: string }) {
         </div>
         <TextField value={ext} onChange={setExt} label={t("Filter by extension")} icon="filter" placeholder={t("Extensions: zip pdf")} />
       </div>
+      {duplicateIndexes.size > 0 && (
+        <div className="batch__duplicates">
+          <Checkbox
+            checked={skipDuplicates}
+            label={t("Skip duplicate links")}
+            onChange={(value) => {
+              setSkipDuplicates(value);
+              if (value) setChecked((current) => new Set([...current].filter((index) => !duplicateIndexes.has(index))));
+            }}
+          />
+          <span>{t("Detected {number} repeated links", { number: duplicateIndexes.size })}</span>
+        </div>
+      )}
       <div className="gtable batch__table">
         <div className="grow2 h">
-          <Checkbox checked={allShown} indeterminate={!allShown && shown.some((e) => checked.has(e.url))} label={t("Select all shown")} onChange={(v) => setAll(v)} />
+          <Checkbox checked={allShown} indeterminate={!allShown && shown.some((e) => checked.has(e.index))} label={t("Select all shown")} onChange={(v) => setAll(v)} />
           <span />
           <span>{t("File")}</span>
           <span>{t("Category")}</span>
@@ -102,21 +139,21 @@ export default function BatchWindow({ id }: { id: string }) {
               const e = shown[v.index];
               return (
                 <div
-                  key={e.url}
-                  className={`grow2${checked.has(e.url) ? "" : " is-off"}`}
+                  key={e.index}
+                  className={`grow2${checked.has(e.index) ? "" : " is-off"}`}
                   style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }}
                   onClick={() => {
                     const n = new Set(checked);
-                    if (n.has(e.url)) n.delete(e.url);
-                    else n.add(e.url);
+                    if (n.has(e.index)) n.delete(e.index);
+                    else n.add(e.index);
                     setChecked(n);
                   }}
                 >
-                  <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.fileName })} onChange={() => undefined} />
+                  <Checkbox checked={checked.has(e.index)} label={t("Select {name}", { name: e.fileName })} onChange={() => undefined} />
                   <FileTile item={{ fileName: e.fileName || e.url, kind: "http", category: e.category, media: null }} size={26} />
                   <span className="nm">
                     <b>{e.fileName || e.url.split("/").pop()}</b>
-                    <small>{e.text ? `${e.text} · ` : ""}{hostOf(e.url)}</small>
+                    <small>{duplicateIndexes.has(e.index) ? `${t("Duplicate")} · ` : ""}{e.text ? `${e.text} · ` : ""}{hostOf(e.url)}</small>
                   </span>
                   <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
                   <span className="r tnum">{formatBytes(e.size)}</span>
@@ -167,4 +204,14 @@ export default function BatchWindow({ id }: { id: string }) {
       </footer>
     </WindowFrame>
   );
+}
+
+function duplicateKey(value: string): string {
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    return url.href;
+  } catch {
+    return value.split("#", 1)[0];
+  }
 }

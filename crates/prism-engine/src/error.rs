@@ -150,9 +150,13 @@ impl EngineError {
             EngineError::Http { status: 401 } | EngineError::AuthRequired => {
                 "The server requires a user name and password (or the given ones were rejected).".into()
             }
-            EngineError::Http { status: 403 } => "Access to the file was denied by the server (HTTP 403).".into(),
-            EngineError::Http { status: 404 } => "The file was not found on the server (HTTP 404).".into(),
-            EngineError::Http { status: 410 } => "The file is no longer available on the server (HTTP 410).".into(),
+            EngineError::Http { status: 403 } => "Access to the file was denied by the server (HTTP 403). Sign in to the source in your browser or check that your account can access this file.".into(),
+            EngineError::Http { status: 404 } => "The file was not found on the server (HTTP 404). It may have been removed or the copied link may be stale; copy a fresh link from the original page or message.".into(),
+            EngineError::Http { status: 410 } => "This download link has expired (HTTP 410). Reopen the original page or message and copy a fresh link.".into(),
+            EngineError::Http { status: 408 | 425 } => "The server asked xr11 to retry this request. Wait a moment, then retry the download.".into(),
+            EngineError::Http { status: 412 } => "The file changed on the server. Add the download again to fetch the current version.".into(),
+            EngineError::Http { status: 416 } => "The server rejected the requested byte range. Restart the download to request the file from the beginning.".into(),
+            EngineError::Http { status: 429 } => "The server is rate limiting downloads (HTTP 429). Wait a moment before retrying; repeated requests may be blocked for a while.".into(),
             EngineError::Http { status } if (500..=599).contains(status) => {
                 format!("The server reported an internal error (HTTP {status}). Try again later.")
             }

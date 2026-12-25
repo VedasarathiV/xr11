@@ -51,7 +51,7 @@ Artifacts: `target/<target>/release/bundle/macos/xr11.app` and
 | Keep awake while downloading | `caffeinate -i` child process |
 | Autostart | LaunchAgent via `tauri-plugin-autostart` (`--background`) |
 | Data directory | `~/Library/Application Support/xr11` |
-| Native messaging | per-user manifests written by the app and by `prism-native-host register`: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, `.../Chromium/...`, `.../Microsoft Edge/...`, `.../BraveSoftware/Brave-Browser/...`, `.../Vivaldi/...`, `~/Library/Application Support/Mozilla/NativeMessagingHosts` (Opera reads the Chrome location) |
+| Native messaging | per-user manifests written by the app and by `prism-native-host register`: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, `.../Google/ChromeForTesting/...` (Chrome for Testing 146+; older releases use the Chrome location), `.../Chromium/...`, `.../Microsoft Edge/...`, `.../BraveSoftware/Brave-Browser/...`, `.../Vivaldi/...`, `~/Library/Application Support/Mozilla/NativeMessagingHosts` (Opera reads the Chrome location) |
 | Host path | the host binary lives inside the bundle: `xr11.app/Contents/MacOS/prism-native-host`; it starts `Contents/MacOS/xr11 --background` when the app is not running |
 | Entitlements | `packaging/macos/entitlements.plist` (hardened runtime, network client/server, user-selected + Downloads read/write). xr11 is intentionally **not sandboxed**: the App Sandbox blocks native messaging hosts and arbitrary download folders. |
 | Wake timers | not supported (`pmset schedule` needs admin) — schedules run when the Mac is awake |
@@ -99,8 +99,9 @@ Notes:
 ## 6. CI
 
 `.github/workflows/release.yml` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`
-DMGs on Apple Silicon runners (`macos-14`; the Intel build is cross-compiled). This already
-works: the first run produced `xr11_1.0.0_aarch64.dmg` and `xr11_1.0.0_x64.dmg`.
+DMGs on `macos-15` runners. The Intel build is cross-compiled on Apple Silicon. The workflow
+also builds the Windows x64 and Linux x64 installers, then verifies and uploads each platform's
+artifacts. Tagged releases publish after all four platform builds succeed.
 
 Without signing secrets the app gets an **ad-hoc signature** (`bundle.macOS.signingIdentity
 = "-"`), which Apple Silicon requires to launch at all. Gatekeeper still asks on first launch:

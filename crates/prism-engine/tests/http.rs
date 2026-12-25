@@ -374,7 +374,7 @@ async fn server_connection_limit_is_detected() {
             .unwrap_or_else(|e| panic!("{mode:?}: {e}"));
         assert_eq!(sha256_file(&done.path), expected_sha256(14, size));
         let limit = events.lock().unwrap().iter().find_map(|e| match e {
-            DownloadEvent::ServerLimitDetected { connections } => Some(*connections),
+            DownloadEvent::ServerLimitDetected { connections, .. } => Some(*connections),
             _ => None,
         });
         let limit = limit.unwrap_or_else(|| panic!("{mode:?}: no limit detected"));

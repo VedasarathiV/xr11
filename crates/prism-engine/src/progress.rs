@@ -188,6 +188,8 @@ pub enum DownloadEvent {
     },
     /// The server refused extra connections; the engine now uses at most this many.
     ServerLimitDetected {
+        /// `host[:port]` where the refusal happened.
+        host: String,
         /// Connections that work.
         connections: u32,
     },

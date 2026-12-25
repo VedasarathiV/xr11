@@ -71,8 +71,10 @@ async fn probe_is_shared_while_running_and_reused_afterwards() {
     })
     .await
     .unwrap();
-    core.update_settings(&serde_json::json!({"video": {"ytdlpPath": ytdlp, "autoUpdate": false}}))
-        .unwrap();
+    core.update_settings(
+        &serde_json::json!({"video": {"ytdlpPath": ytdlp, "autoInstallTools": false}}),
+    )
+    .unwrap();
 
     let url = "https://example.com/watch/1";
     let (a, b) = tokio::join!(

@@ -169,6 +169,23 @@ export default function CaptureWindow({ id }: { id: string }) {
           </div>
         </div>
 
+        {cap?.duplicate && (
+          <div className="banner banner--warn">
+            <Icon name="warning" size={16} />
+            <div>
+              <b>{t("A matching download already exists in xr11.")}</b>
+              <div className="t-small">{cap.duplicate.fileName} · {cap.duplicate.saveDir}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => void attempt(api.openDetails(cap.duplicate!.id), t("Something went wrong"))}
+            >
+              <Icon name="info" size={14} /> {t("Details")}
+            </button>
+          </div>
+        )}
+
         {cap && isZip(cap) && cap.resumable && <ZipContents captureId={id} dir={dir} />}
 
         {cap?.needsAuth && (

@@ -94,7 +94,10 @@ npm run build --prefix extension && (cd app && npm run tauri:build)
 
 `.github/workflows/ci.yml` runs tests, clippy and type checks on Windows, Linux and macOS.
 `.github/workflows/release.yml` builds all bundles (Windows x64, Linux x64, macOS arm64 and
-x64) on tag push and uploads them as workflow artifacts.
+x64) on tag push and uploads them as workflow artifacts. Tagged releases require
+`TAURI_SIGNING_PRIVATE_KEY` and publish signed updater bundles. Manual workflow runs can
+build installers without updater signing when that secret is unavailable; the workflow
+checks each platform's expected installers and native host before uploading artifacts.
 
 ## Browser extension
 

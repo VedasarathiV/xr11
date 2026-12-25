@@ -5,32 +5,34 @@
 <h1 align="center">xr11</h1>
 
 <p align="center">
-  <b>Every download, ruled.</b><br>
-  A fast, open-source download manager for Windows, macOS and Linux, with browser capture,
+  <b>One place for every download.</b><br>
+  A fast, resumable, open-source download manager for Windows, macOS and Linux, with browser capture,
   video downloads, torrents, queues, and AI model file downloads.
 </p>
 
 <p align="center">
-  <img alt="Version 2.0" src="https://img.shields.io/badge/version-2.0.0-e8bb5c?style=flat-square">
+  <img alt="Version 2.0" src="https://img.shields.io/badge/version-2.1.0-e8bb5c?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
 </p>
 
 ---
 
-xr11 splits every download into up to **32 parallel connections**, keeps them all busy until
-the last byte, and survives crashes, sleep and pulled cables. Click a link in your browser and
-xr11 takes over; grab videos as **MP4 in the quality you want — or just the MP3**.
+xr11 splits every download into up to **64 parallel connections** (8 by default; servers may
+allow fewer), keeps them busy until the last byte, and survives crashes, sleep and pulled cables.
+More connections are optional and do not guarantee a faster transfer. Click a link in your browser
+and xr11 takes over; grab videos as **MP4 in the quality you want — or just the MP3**.
 The app uses a graphite interface with a system-blue accent and native macOS window controls.
 
-Free, open source, no ads, no accounts, no telemetry.
+Free, open source, no ads, no accounts, no telemetry, and no cloud history sync. Download requests
+go directly to the sources you choose. See [privacy and network behavior](docs/PRIVACY.md).
 
 ## ⬇️ Download
 
 Grab the latest Windows `.exe`/`.msi`, macOS `.app`/`.dmg` or Linux packages plus the
 browser extension from [**GitHub Releases**](../../releases). Windows users: run the
 installer, then open *Settings → Browser integration → Repair* inside the app to load the
-extension. Auto-updates arrive through the app's own updater.
+extension. Automatic update checks are optional and off by default.
 
 ## 🖼️ Screenshots
 
@@ -55,6 +57,7 @@ The xr11 edition brings a clean typographic mark, a restrained macOS-inspired gr
 | 🧠 **AI model files** | Search Hugging Face in the app or paste direct file links from ModelScope, Kaggle or GitHub. Model weights are grouped under AI models; Ollama models use `ollama pull`. xr11 downloads files but does not run models. |
 | 🧲 **Every protocol** | HTTP(S), FTP/FTPS, HLS and DASH streams, BitTorrent and magnet links. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, “shut down when done”, site grabber, batch downloads, clipboard monitor. |
+| 🧰 **Scriptable** | Opt-in command line and MCP access for adding, tracking and managing downloads. [Setup guide](docs/CLI_MCP.md). |
 | 🌍 **Your language** | English, Czech, German, Spanish, French, Italian, Indonesian, Turkish, Simplified Chinese and Arabic. |
 | 🎨 **Yours** | Dark & light themes, system-blue accent, compact density and a mini window. |
 
@@ -80,12 +83,11 @@ macOS Application Support folder, so the app does not need the source project fo
 - `assets/` — xr11 brand artwork, icons, and generated image assets.
 - `packaging/` — platform-specific installer and application packaging configuration.
 - `scripts/` — build, release, smoke-check, and maintenance utilities.
-- `site/` — public product website and platform/feature pages, published with GitHub Pages.
+- `site/` — archived static website source; this repository no longer publishes it.
 - `docs/` — architecture, build, release, user, and project documentation.
 - `release/` — release instructions and locally generated release artifacts; generated binaries are not source files.
 - `docs/PROJECTS.md` — plain-language descriptions of the app, crates, extension, website, and supporting folders.
 
-The Pages workflow requires GitHub Pages to be enabled with **Settings → Pages → Build and deployment → Source: GitHub Actions**. See [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 Frontend checks:
 
