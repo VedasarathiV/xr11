@@ -1,21 +1,16 @@
-# xr11 2.1.0 — One place for every download.
+# xr11 2.1.1 — Maintained by Veda Sarathi V.
 
-xr11 2.1.0 expands the local desktop download workflow across Windows, macOS and Linux.
-It adds local Telegram attachment support, a media library, expanded browser capture and
-management tools, and a scriptable local interface. Transfers are handled on the user's
-computer; Telegram and download sources are contacted directly when those features are used.
+This patch adds clear maintainer credit across the app and repository and removes the unused
+static website source. The existing license and third-party notices remain intact.
 
 ## What's new
 
-- **Telegram attachments:** connect a Telegram account with credentials configured locally and
-  download accessible attachments into the selected local folder.
-- **Media library:** browse downloaded media and images with dedicated library and gallery views.
-- **More download controls:** expanded queue, schedule, capture, and job-management workflows.
-- **Local automation:** opt-in command-line and MCP controls for adding and managing downloads.
-- **Faster transfers:** up to 64 connections can be configured where a server permits them;
-  additional connections do not guarantee higher speed.
-- **Release checks:** CI tests and builds the Windows x64, Linux x64, macOS arm64, and macOS x64
-  packages. Checksums are included with the release.
+- **Maintainer credit:** Veda Sarathi V is identified in the app About screen, repository README,
+  package metadata, and AUTHORS file.
+- **Clean source tree:** removed obsolete website files and upstream release links that were not
+  used by the desktop app.
+- **Compatibility:** Firefox extension identity remains stable so existing installs and native
+  messaging continue to work.
 
 ## Install
 
@@ -28,9 +23,9 @@ users can load the generated `xr11-firefox.zip` through `about:debugging`.
 
 ## Notes
 
-- Automatic update checks are off by default. If enabled, they check this repository’s signed GitHub Releases; download history and files stay on the user’s computer.
+- Automatic update checks are off by default. If enabled, they check this repository's signed
+  GitHub Releases; download history and files remain on the user's computer.
 - DRM-protected OTT video is not downloadable. Login-walled sources may require the browser
   extension and an active browser session.
 - Telegram requires an authenticated account and valid Telegram API credentials. Keep the API
   hash private and configure it only in the app's local settings.
-- This repository's static `site/` source is archived and is not published with GitHub Pages.

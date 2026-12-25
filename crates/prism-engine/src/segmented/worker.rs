@@ -15,6 +15,8 @@ use crate::progress::DownloadEvent;
 
 /// Upper bound for a server-suggested `Retry-After`.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Consecutive pre-response failures needed before treating an ambiguous reset as a limit.
+const EARLY_FAILURES_FOR_LIMIT: u32 = 3;
 /// Target duration of one bounded request at the connection's measured speed.
 const REQUEST_SECONDS: f64 = 2.0;
 
@@ -260,13 +262,13 @@ impl<F: RangeFetcher> Worker<F> {
                     .connected
                     .load(Ordering::Acquire)
                     .saturating_sub(usize::from(self.connected));
-                // A reset/refusal is only a limit signal for a connection that never worked and
-                // failed twice in a row; dropped connections are ordinary transient errors.
+                // An explicit refusal is a limit signal. An ambiguous reset needs repeated
+                // pre-response failures so random dropped connections do not look like a limit.
                 let limit_signal = match e.kind {
                     FailKind::Refused => true,
                     _ => {
                         self.early_failures += 1;
-                        !self.ever_streamed && self.early_failures >= 2
+                        !self.ever_streamed && self.early_failures >= EARLY_FAILURES_FOR_LIMIT
                     }
                 };
                 if limit_signal && others > 0 {
