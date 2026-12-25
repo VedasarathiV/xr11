@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 2.0" src="https://img.shields.io/badge/version-2.1.0-e8bb5c?style=flat-square">
+  <img alt="Version 2.1.1" src="https://img.shields.io/badge/version-2.1.1-e8bb5c?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
 </p>
@@ -23,6 +23,8 @@ allow fewer), keeps them busy until the last byte, and survives crashes, sleep a
 More connections are optional and do not guarantee a faster transfer. Click a link in your browser
 and xr11 takes over; grab videos as **MP4 in the quality you want — or just the MP3**.
 The app uses a graphite interface with a system-blue accent and native macOS window controls.
+
+Maintained by [Veda Sarathi V](https://github.com/VedasarathiV). See [authors and credits](AUTHORS.md).
 
 Free, open source, no ads, no accounts, no telemetry, and no cloud history sync. Download requests
 go directly to the sources you choose. See [privacy and network behavior](docs/PRIVACY.md).
@@ -83,7 +85,6 @@ macOS Application Support folder, so the app does not need the source project fo
 - `assets/` — xr11 brand artwork, icons, and generated image assets.
 - `packaging/` — platform-specific installer and application packaging configuration.
 - `scripts/` — build, release, smoke-check, and maintenance utilities.
-- `site/` — archived static website source; this repository no longer publishes it.
 - `docs/` — architecture, build, release, user, and project documentation.
 - `release/` — release instructions and locally generated release artifacts; generated binaries are not source files.
 - `docs/PROJECTS.md` — plain-language descriptions of the app, crates, extension, website, and supporting folders.

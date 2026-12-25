@@ -22,7 +22,6 @@ jobs, and fetch AI model files. It downloads model files; it does not run or tra
 
 | Folder | Description |
 | --- | --- |
-| `site/` | Archived static website source. This repository does not deploy it. |
 | `docs/` | Architecture, build, release, design, troubleshooting, and user-facing documentation. |
 | `assets/brand/` | Source logos, application icons, tray artwork, and scripts used to generate brand images. |
 | `packaging/linux/` | Linux application packaging and launch integration. |

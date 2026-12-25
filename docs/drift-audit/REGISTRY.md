@@ -45,10 +45,9 @@ models.
 
 ### Cosmetic
 
-Internal crate names, the extension's persisted `prism.state` key, and Firefox's `prism@...` ID
-retain legacy names. They are implementation identities; changing them would require migration
-or would break existing browser installations. The extension's user-facing manifest and UI use
-the xr11 name.
+Internal crate names, the extension's persisted state key, and Firefox's extension ID retain legacy
+identities for compatibility. Changing them would require migration or could break existing browser
+installations. The extension's user-facing manifest and UI use the xr11 name.
 
 ## Verification Limits
 
@@ -98,16 +97,14 @@ the xr11 name.
   “AI models”, and the fixture uses “xr11 Test Channel”.
 - **Verification:** Full Rust workspace passes.
 
-### Linux Firefox system manifest allowed only the legacy extension ID
+### Linux Firefox system manifest supports current and legacy IDs
 
 - **Files:** `packaging/linux/postinst.sh`, `crates/prism-native-host/src/lib.rs`
-- **Type:** Browser integration mismatch.
-- **Risk:** A system-wide native host manifest created by package installation did not list the
-  current Firefox Add-ons ID (`prism@prismdl.site`), so the packaged host could reject the current
-  xr11 extension in environments that use that manifest.
+- **Type:** Browser integration compatibility.
+- **Risk:** A packaged native host could reject a Firefox extension if the registered add-on ID
+  did not match the extension build metadata.
 - **Severity:** Moderate; Firefox integration could appear disconnected on Linux packages.
-- **Status:** Fixed. The package manifest now allows both the current extension ID and the legacy
-  `prism@prism.dev` ID.
+- **Status:** Fixed. The package manifest allows the current ID and the prior ID for existing installs.
 - **Verification:** Values match `firefox_extension_ids()` in the native host; native-host tests
   pass. The Linux package script itself was statically reviewed, not run against `/etc`.
 

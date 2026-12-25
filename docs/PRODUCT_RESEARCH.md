@@ -46,16 +46,12 @@ it cannot exceed the user's line rate or bypass a server that serves one stream 
 
 ## Project comparison
 
-The public project comparison was checked on 2026-12-24. This directory is a divergent xr11
-2.0.0 checkout of the same `FortoGraphy/prism-download-manager` project lineage. The public
-repository's current `main` is 1.4.4 and includes optional MCP/CLI control plus Prism Send;
-it is not a drop-in upgrade for this checkout. A file comparison found 316 identical tracked
-files and 447 shared paths with changes, so importing the whole tree could discard xr11-specific
-work. Use it as a feature reference and port selected changes against xr11's current APIs.
+The public project comparison was checked on 2026-12-24. The xr11-specific product work in this repository is maintained by Veda Sarathi V. Original
+open-source copyright notices remain in [LICENSE](../LICENSE); third-party notices remain in
+[THIRD_PARTY.md](../THIRD_PARTY.md). External products below are cited only as feature research.
 
 | Project | Useful reference | License / reuse decision |
 |---|---|---|
-| [Prism Download Manager](https://github.com/FortoGraphy/prism-download-manager) | Optional CLI/MCP bridge for scripts and agents; Prism Send for direct local-device sharing. The local xr11 app already has its own welcome tour, capture, and engine. | Same project lineage and MIT. Review individual commits and dependencies; do not merge the older 1.4.4 tree over xr11 2.0.0. |
 | [XDM](https://github.com/subhra74/xdm) | Long-running product, browser integration, install/signing practices, clear privacy and supported-use statements. | GPL-3.0 for the desktop app and extensions. Use product behavior as research; do not copy code into xr11's MIT tree. |
 | [Gopeed](https://github.com/GopeedLab/gopeed) | Extension store, site-specific adapters, remote download API, and desktop/mobile/web reach. Useful design references for future source adapters. | GPL-3.0. Do not copy code into xr11's MIT tree. |
 | [Tauri Motrix](https://github.com/Taoister39/tauri-motrix) | Tray shortcuts and user-facing task controls; it uses aria2. | GPL-3.0. Use interaction ideas only. |
@@ -103,15 +99,14 @@ connection target during a transfer. Learned host caps now persist for 24 hours 
 Transfer failures now give more specific next steps for expired links, access denial, rate limits,
 changed files, rejected byte ranges, and yt-dlp download errors; transient failures offer a retry
 action. Per-origin benchmarking remains before changing connection defaults. A permission-scoped
-site adapter system can follow for sources that need special extraction. Prism Send is adjacent
-file sharing, so it belongs after the download capture and reliability work. Telegram private media
-remains a separate TDLib client feature.
+site adapter system can follow for sources that need special extraction. Local Telegram private
+media support is a separate client flow and depends on the user's own Telegram API credentials.
 
 ## Gaps and priority
 
 | Priority | Gap | Product change |
 |---|---|---|
-| Next | Private Telegram attachments do not expose a stable public download URL. | Prototype an opt-in TDLib connector with account sign-in, session encryption, progress, pause/resume, cancellation, logout, and a local-only security review. |
+| Next | Telegram setup depends on credentials created by each user and can be confusing. | Improve the local credential setup guide, validation feedback, and session recovery flow without adding a hosted service. |
 | Next | Source failures are hard to diagnose. | Add a capture result that states whether a link is unsupported, needs browser cookies, expired, rate-limited, or lacks range support. |
 | Next | Connection profiles are retained, but users need stronger explanations for how the target was chosen. | Benchmark per-origin saved caps and show the reason each effective connection target applies before changing defaults. |
 | Later | New apps/sites need custom extraction logic. | Design a permission-scoped source adapter API; do not accept arbitrary executable plug-ins in the download process. |

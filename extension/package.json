@@ -1,6 +1,6 @@
 {
   "name": "xr11-extension",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "xr11 download manager browser integration (Chromium MV3 + Firefox MV3)",
   "license": "MIT",
@@ -18,5 +18,6 @@
     "playwright": "^1.64.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.4"
-  }
+  },
+  "author": "Veda Sarathi V"
 }

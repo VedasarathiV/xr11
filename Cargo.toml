@@ -12,10 +12,10 @@ members = [
 ]
 
 [workspace.package]
-version = "2.1.0"
+version = "2.1.1"
 edition = "2024"
 license = "MIT"
-authors = ["xr11"]
+authors = ["Veda Sarathi V", "Original Prism contributors (see LICENSE)"]
 rust-version = "1.88"
 
 [workspace.dependencies]
