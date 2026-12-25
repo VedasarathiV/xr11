@@ -2,7 +2,7 @@
   "name": "xr11-app",
   "description": "Cross-platform xr11 download manager desktop app with browser integration, media downloads, queues, and model-file downloads.",
   "private": true,
-  "version": "2.1.1",
+  "version": "2.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
