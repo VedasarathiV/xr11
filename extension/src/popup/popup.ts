@@ -3,7 +3,8 @@ import { icons, xr11Mark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import type { ActionResult, ConnectionInfo, MediaProtectionResult, PopupState, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
-import { siteMatches } from '../shared/rules';
+import { filenameFromUrl, siteMatches } from '../shared/rules';
+import { isLikelyDownloadLink } from '../shared/file-links';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -119,6 +120,7 @@ function render(): void {
       ${chip(connection)}
     </header>
     ${alertCard(connection)}
+    ${state.tabUrl && isLikelyDownloadLink(state.tabUrl) ? `<section class="section glass"><h2>Current file</h2><div class="media"><span class="kind">${icons.download(16)}</span><span class="tx"><span class="name">${esc(filenameFromUrl(state.tabUrl) || 'Download this file')}</span><span class="meta">Send this direct link to xr11</span></span><button class="btn" data-act="currentPage">Download</button></div></section>` : ''}
     <section class="row glass">
       <div class="tx"><b>Capture downloads</b><span>${
         !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in xr11'
@@ -221,6 +223,10 @@ async function act(el: HTMLElement): Promise<void> {
     switch (a) {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
+        if (r?.ok) toast('Sent to xr11');
+        break;
+      case 'currentPage':
+        r = await sendInternal<ActionResult>({ kind: 'downloadCurrentPage', tabId });
         if (r?.ok) toast('Sent to xr11');
         break;
       case 'pageVideo': {

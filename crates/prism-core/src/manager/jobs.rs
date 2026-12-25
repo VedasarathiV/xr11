@@ -1169,6 +1169,27 @@ impl VideoJob {
     }
 
     async fn run_ytdlp(&self, core: &Core, job: prism_video::YtDlpJob) -> Result<(PathBuf, u64)> {
+        if job.transcode_mp4_for_compatibility {
+            let video = &core.0.video;
+            if !video.ffmpeg_ready() {
+                if !core.settings().video.auto_install_tools {
+                    return Err(anyhow!(
+                        "This source needs an H.264/AAC compatibility conversion. Install FFmpeg in Settings → Video & streams or enable automatic video-tool downloads."
+                    ));
+                }
+                let c = core.clone();
+                video
+                    .ensure_ffmpeg(move |p| {
+                        c.emit(CoreEvent::ToolsProgress {
+                            tool: format!("{:?}", p.tool).to_lowercase(),
+                            downloaded: p.downloaded,
+                            total: p.total,
+                        })
+                    })
+                    .await
+                    .map_err(|e| anyhow!("Could not prepare MP4 compatibility conversion: {e}"))?;
+            }
+        }
         self.set(|s| {
             s.status = Status::Downloading;
             s.detail = Some(format!("yt-dlp: {}", job.reason));

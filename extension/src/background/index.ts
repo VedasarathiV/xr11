@@ -7,6 +7,8 @@ import type { NativeError } from '../shared/correlator';
 import type { ActionResult, InternalMessage, PopupState } from '../shared/messages';
 import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
+import { isHandoffUrl } from '../shared/rules';
+import { isLikelyDownloadLink } from '../shared/file-links';
 import { normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
@@ -115,6 +117,18 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'downloadMedia':
       await downloadMedia(msg.tabId, msg.key);
       return { ok: true } satisfies ActionResult;
+    case 'downloadLink': {
+      const tab = sender.tab;
+      if (!isHandoffUrl(msg.url)) return { ok: false, error: 'Only web links can be sent to xr11' } satisfies ActionResult;
+      await sendSingleLink(msg.url, tab?.url, tab, 'popup');
+      return { ok: true } satisfies ActionResult;
+    }
+    case 'downloadCurrentPage': {
+      const tab = await tabInfo(msg.tabId);
+      if (!tab?.url || !isLikelyDownloadLink(tab.url)) return { ok: false, error: 'This page does not look like a direct file link' } satisfies ActionResult;
+      await sendSingleLink(tab.url, undefined, tab, 'popup');
+      return { ok: true } satisfies ActionResult;
+    }
     case 'collect': {
       const count = await collectAndSend(msg.tabId, msg.mode, msg.frameId);
       return { ok: true, count } satisfies ActionResult;
