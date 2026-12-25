@@ -42,6 +42,9 @@ function reply(msg) {
     case 'video':
       return { ok: true, accepted: true };
     case 'probeVideo':
+      if (String(msg.pageUrl).endsWith('/listing')) {
+        return { ok: false, error: { code: 'not_a_video_page', message: 'This page does not show a single video.' } };
+      }
       return { ok: true, title: 'Mock video', formats: MOCK_FORMATS };
     case 'probeStream':
       return { ok: true, variants: MOCK_VARIANTS.map((v) => ({ ...v, url: new URL(v.url, msg.url).href })) };
@@ -86,9 +89,11 @@ export async function startMockApp(dataDir) {
       }
       // A post that takes a while to read (the "Best quality" item shows while waiting).
       const slow = msg.type === 'probeVideo' && String(msg.pageUrl).endsWith('/status/333');
+      // A site listing that has a decorative player but no single video to download.
+      const listing = msg.type === 'probeVideo' && String(msg.pageUrl).endsWith('/listing');
       // A manifest server that hangs: the video menu must not wait for it.
       const hung = msg.type === 'probeStream' && String(msg.url).includes('/slow/');
-      setTimeout(() => send(200, reply(msg)), hung ? 10000 : slow ? 2000 : 0);
+      setTimeout(() => send(200, reply(msg)), hung ? 10000 : slow ? 2000 : listing ? 700 : 0);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

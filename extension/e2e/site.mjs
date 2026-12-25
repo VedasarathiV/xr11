@@ -112,6 +112,11 @@ export async function startSite() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(timeline());
     }
+    if (url.pathname === '/listing') {
+      // A large player on a browse page is not a standalone video target.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(page(origin));
+    }
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(feed());
