@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { LogoMark } from "../components/LogoMark";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
-import { api } from "../lib/api";
+import { api, inTauri } from "../lib/api";
 import { t } from "../lib/i18n";
 import { attempt } from "../lib/ui";
-import { handleDrop } from "../lib/drop";
+import { handleDrop, handleDroppedPaths } from "../lib/drop";
 
 /** Floating drop target: drag links or .torrent files onto the orb. Double-click opens xr11. */
 export default function DropzoneWindow() {
@@ -16,6 +16,26 @@ export default function DropzoneWindow() {
     const timer = window.setTimeout(() => setFlash(false), 900);
     return () => window.clearTimeout(timer);
   }, [flash]);
+  useEffect(() => {
+    if (!inTauri) return;
+    let off: (() => void) | undefined;
+    let disposed = false;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
+      getCurrentWindow().onDragDropEvent((event) => {
+        if (event.payload.type === "drop") {
+          void handleDroppedPaths(event.payload.paths);
+          setFlash(true);
+        }
+      }),
+    ).then((unsubscribe) => {
+      if (disposed) unsubscribe();
+      else off = unsubscribe;
+    });
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, []);
   return (
     <WindowFrame kind="dropzone" bare className="dropzone-frame">
       <div

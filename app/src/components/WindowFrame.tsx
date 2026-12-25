@@ -9,6 +9,7 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   capture: [600, 440],
   batch: [820, 600],
   video: [680, 640],
+  gallery: [720, 620],
   complete: [500, 300],
   details: [760, 600],
   torrent: [680, 600],

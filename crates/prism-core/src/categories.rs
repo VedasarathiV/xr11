@@ -140,9 +140,17 @@ const MODEL_HOSTS: &[&str] = &[
 
 fn looks_like_weights(file_name: &str, url: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
-    if ["pytorch", "weight", "model", "ckpt", "checkpoint", "shard", "rank"]
-        .iter()
-        .any(|w| name.contains(w))
+    if [
+        "pytorch",
+        "weight",
+        "model",
+        "ckpt",
+        "checkpoint",
+        "shard",
+        "rank",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
     {
         return true;
     }
@@ -208,8 +216,10 @@ pub fn folder_name(c: &Category) -> String {
         .name
         .chars()
         .map(|ch| {
-            if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0')
-                || ch.is_control()
+            if matches!(
+                ch,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'
+            ) || ch.is_control()
             {
                 '_'
             } else {
@@ -221,8 +231,8 @@ pub fn folder_name(c: &Category) -> String {
     let clean = if clean.is_empty() { &c.id } else { clean };
     // Windows refuses these as folder names.
     const RESERVED: &[&str] = &[
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
     ];
     if RESERVED.contains(&clean.to_ascii_lowercase().as_str()) {
         format!("{clean}_files")
@@ -258,7 +268,11 @@ mod tests {
     fn weights_bin_goes_to_models() {
         let cats = builtin_categories();
         assert_eq!(
-            classify_url(&cats, "pytorch_model.bin", "https://example.com/pytorch_model.bin"),
+            classify_url(
+                &cats,
+                "pytorch_model.bin",
+                "https://example.com/pytorch_model.bin"
+            ),
             "models"
         );
         assert_eq!(
@@ -273,8 +287,14 @@ mod tests {
             classify_url(&cats, "firmware.bin", "https://example.com/fw/firmware.bin"),
             "programs"
         );
-        assert_eq!(classify_url(&cats, "model.h5", "https://example.com/m.h5"), "models");
-        assert_eq!(classify_url(&cats, "net.pb", "https://example.com/n.pb"), "models");
+        assert_eq!(
+            classify_url(&cats, "model.h5", "https://example.com/m.h5"),
+            "models"
+        );
+        assert_eq!(
+            classify_url(&cats, "net.pb", "https://example.com/n.pb"),
+            "models"
+        );
     }
 
     #[test]

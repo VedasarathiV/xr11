@@ -36,10 +36,15 @@ export function statusView(item: DownloadItem, progress?: Progress | null): Stat
   const label = t(base.label);
   let detail = label;
   if (status === "failed" && item.error) detail = item.error;
-  else if (status === "processing" && progress?.detail) detail = progress.detail;
-  else if (status === "retrying" && progress?.detail) detail = progress.detail;
+  else if (status === "downloading" && progress?.serverLimit != null) detail = t("Server allows {count} connections", { count: progress.serverLimit });
+  else if (["connecting", "downloading", "retrying", "processing"].includes(status) && progress?.detail) detail = progress.detail;
   else if (status === "connecting") detail = t("Connecting…");
   return { ...base, label, detail };
+}
+
+/** Offer one-click retry only for failures likely to clear on another attempt. */
+export function canRetryFailure(message?: string | null): boolean {
+  return !!message && /HTTP (?:408|425|429|5\d\d)|rate limit|network problem|timed out|connection reset|server asked xr11 to retry/i.test(message);
 }
 
 /** Title-row status filter, applied on top of the sidebar view. */
@@ -177,6 +182,52 @@ export function isTorrentLink(url: string): boolean {
   return u.startsWith("magnet:?") || /\.torrent(?:[?#].*)?$/.test(u);
 }
 
+/** A pasted Instagram photo post/carousel. Reels stay in the existing video picker. */
+export function isInstagramPhotoPost(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    const host = u.hostname.toLowerCase();
+    return u.protocol === "https:" && (host === "instagram.com" || host === "www.instagram.com" || host === "m.instagram.com") && /^\/p\/[A-Za-z0-9_-]+(?:\/|$)/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Private Telegram chat and invite links do not expose a stable download URL to xr11. */
+export function isTelegramPrivateLink(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    if (!/^https?:$/.test(u.protocol)) return false;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "t.me" && host !== "telegram.me") return false;
+    const parts = u.pathname.split("/").filter(Boolean);
+    return parts[0] === "c" || parts[0] === "joinchat" || parts[0]?.startsWith("+") === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A Telegram message URL that can identify one attachment for local download. */
+export function isTelegramMessageLink(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol === "tg:" && u.hostname.toLowerCase() === "privatepost") {
+      const channel = Number(u.searchParams.get("channel"));
+      const post = Number(u.searchParams.get("post"));
+      return Number.isSafeInteger(channel) && channel > 0 && Number.isSafeInteger(post) && post > 0;
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "t.me" && host !== "telegram.me") return false;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length === 3 && parts[0] === "c") return /^\d+$/.test(parts[1]!) && /^[1-9]\d*$/.test(parts[2]!);
+    const [peer, message] = parts.length === 2 ? parts : parts.length === 3 && parts[0] === "s" ? parts.slice(1) : [];
+    return !!peer && peer !== "c" && !peer.startsWith("+") && peer !== "joinchat" && /^[1-9]\d*$/.test(message ?? "");
+  } catch {
+    return false;
+  }
+}
+
 /** Keep equal to `VIDEO_SITES` in prism-core `manager/capture.rs` (and the extension's `DEFAULT_VIDEO_SITES`). */
 const VIDEO_SITES = [
   "youtube.com",
@@ -208,6 +259,8 @@ const VIDEO_SITES = [
   "snapchat.com",
   "hotstar.com",
   "jiohotstar.com",
+  "t.me",
+  "telegram.me",
 ];
 
 /** A page on a known video site (not a direct file): the quality picker opens for it. Mirrors core `is_video_page`. */
@@ -220,6 +273,15 @@ export function looksLikeVideoPage(url: string): boolean {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   const host = u.hostname.replace(/^(www\.|m\.)+/, "");
+  if (host === "t.me" || host === "telegram.me") {
+    const parts = u.pathname.split("/").filter(Boolean);
+    const [channel, message] = parts.length === 2
+      ? parts
+      : parts.length === 3 && parts[0] === "s"
+        ? parts.slice(1)
+        : [];
+    return !!channel && channel !== "c" && !channel.startsWith("+") && !!message && /^[0-9]+$/.test(message) && /[1-9]/.test(message);
+  }
   if (!VIDEO_SITES.some((s) => host === s || host.endsWith(`.${s}`))) return false;
   const last = u.pathname.split("/").pop() ?? "";
   const dot = last.lastIndexOf(".");
@@ -231,7 +293,10 @@ export function looksLikeVideoPage(url: string): boolean {
 export function extractUrls(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/[\s\r\n]+/)) {
-    const s = raw.trim();
+    let s = raw.trim().replace(/^[([{<"'`]+/, "").replace(/[,'"`.;!?}>]+$/, "");
+    for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]] as const) {
+      while (s.endsWith(close) && s.split(close).length > s.split(open).length) s = s.slice(0, -1);
+    }
     if (!s || s.startsWith("#")) continue;
     if (looksLikeUrl(s) && !out.includes(s)) out.push(s);
   }

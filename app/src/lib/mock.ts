@@ -169,7 +169,7 @@ function demoParam(name: string): string | null {
 
 const settings: Settings = {
   general: { launchAtStartup: true, startMinimized: false, closeToTray: true, showCaptureDialog: true, showProgressWindow: false, showCompletionDialog: true, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
-  appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "system", accent: "steel", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1" },
+  appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "system", accent: "amber", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1" },
   downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true },
   connection: { userAgent: "", connectTimeoutSecs: 15, readTimeoutSecs: 30, httpVersion: "http1", maxConnectionsPerHost: 0 },
   proxy: { mode: "system", address: "", username: "", password: "", bypass: [] },
@@ -178,8 +178,9 @@ const settings: Settings = {
   clipboard: { monitor: true, ask: true },
   grabber: { defaultDepth: 2, maxPages: 2000, concurrentRequests: 6, respectRobots: true },
   antivirus: { enabled: false, kind: "auto", command: "", args: "", extensions: [] },
-  video: { ytdlpPath: "", ffmpegPath: "", autoUpdate: true, preferredHeight: 1080, container: "mp4", audioFormat: "m4a", embedSubtitles: false, subtitleLangs: "en.*", embedThumbnail: true, embedMetadata: true, embedChapters: true, sponsorblock: "off", accelerate: true, cookiesFromBrowser: "", fileTemplate: "%(title)s [%(id)s].%(ext)s", numberPlaylistVideos: false },
+  video: { ytdlpPath: "", ffmpegPath: "", galleryDlPath: "", autoInstallTools: false, preferredHeight: 1080, container: "mp4", audioFormat: "m4a", embedSubtitles: false, subtitleLangs: "en.*", embedThumbnail: true, embedMetadata: true, embedChapters: true, sponsorblock: "off", accelerate: true, cookiesFromBrowser: "", fileTemplate: "%(title)s [%(id)s].%(ext)s", numberPlaylistVideos: false },
   huggingFace: { endpoint: "", token: "", folder: "" },
+  automation: { enabled: false },
   shortcuts: {},
   // The demo bootstrap version: "What's new" opens with ?sheet=whatsnew, or by itself with ?lastseen=1.0.9 (an update).
   lastSeenVersion: (typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lastseen")) ?? "2.0.0",
@@ -289,6 +290,9 @@ setInterval(tick, 250);
 
 let captureSeq = 0;
 let itemSeq = 0;
+let demoTelegramConfigured = false;
+let demoTelegramAuthorized = false;
+let demoTelegramCodeRequested = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const captures: Record<string, CaptureInfo> = {};
 const batches: Record<string, BatchInfo> = {};
@@ -339,9 +343,9 @@ function storeBatch(title: string, urls: string[]): BatchInfo {
     id,
     title,
     pageUrl: null,
-    entries: urls.map((url) => {
+    entries: urls.map((url, index) => {
       const fileName = decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || "file");
-      return { url, fileName, size: null, mime: null, category: categoryFor(fileName), referer: null, text: null };
+      return { index: index + 1, url, fileName, size: null, mime: null, category: categoryFor(fileName), referer: null, text: null };
     }),
   };
   return batches[id];
@@ -412,6 +416,7 @@ function demoCapture(url: string): CaptureInfo {
     probing: false,
     probeError: null,
     exists: false,
+    duplicate: null,
     needsAuth: false,
   };
 }
@@ -465,7 +470,7 @@ const demoBatch: BatchInfo = {
     ["screenshot-dark.png", 2.4, "images"],
     ["screenshot-light.png", 2.3, "images"],
     ["demo-walkthrough.mp4", 148, "video"],
-  ].map(([n, s, c]) => ({ url: `https://releases.example.org/2.4.0/${n}`, fileName: n as string, size: (s as number) * MB, category: c as string, mime: null, referer: null, text: null })),
+  ].map(([n, s, c], index) => ({ index: index + 1, url: `https://releases.example.org/2.4.0/${n}`, fileName: n as string, size: (s as number) * MB, category: c as string, mime: null, referer: null, text: null })),
 };
 
 function details(id: string): ItemDetails | null {
@@ -669,6 +674,41 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     emit({ type: "settingsChanged", payload: settings });
     return settings.downloads.speedLimiterEnabled;
   },
+  host_profiles: () => [],
+  forget_host_profile: () => undefined,
+  telegram_status: () => ({ configured: demoTelegramConfigured, authorized: demoTelegramAuthorized, accountName: demoTelegramAuthorized ? "Telegram demo account" : null, accountPhone: null }),
+  telegram_configure: () => {
+    demoTelegramConfigured = true;
+    return { configured: true, authorized: false, accountName: null, accountPhone: null };
+  },
+  telegram_request_code: () => {
+    if (!demoTelegramConfigured) throw new Error("Save your Telegram API credentials first");
+    demoTelegramCodeRequested = true;
+  },
+  telegram_sign_in_code: ({ code }) => {
+    if (!demoTelegramCodeRequested || !String(code).trim()) throw new Error("Request a login code first");
+    demoTelegramAuthorized = true;
+    demoTelegramCodeRequested = false;
+    return false;
+  },
+  telegram_sign_in_password: () => {
+    demoTelegramAuthorized = true;
+  },
+  telegram_download_message: ({ link }) => {
+    if (!demoTelegramAuthorized) throw new Error("Connect a Telegram account in Settings first");
+    const source = String(link);
+    const item = newItem("telegram-attachment.jpg", source, 3 * MB, "images", { downloaded: 3 * MB, status: "completed", finishedAt: Date.now(), description: "Telegram demo attachment" });
+    emitApp("telegram-progress", { downloaded: 3 * MB, size: 3 * MB });
+    return item;
+  },
+  telegram_sign_out: () => {
+    demoTelegramAuthorized = false;
+  },
+  telegram_forget: () => {
+    demoTelegramConfigured = false;
+    demoTelegramAuthorized = false;
+    demoTelegramCodeRequested = false;
+  },
   add_url: ({ args }) => {
     const c = demoCapture((args as { url: string }).url);
     captures[c.id] = c;
@@ -781,6 +821,29 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     return list.length;
   },
   cancel_video: () => undefined,
+  probe_gallery: async ({ url }) => {
+    await sleep(180);
+    const pageUrl = String(url);
+    const images = [1, 2, 3, 4].map((index) => ({
+      index,
+      url: `https://scontent.cdninstagram.com/mock-${index}.jpg`,
+      fileName: `instagram_demo_${String(index).padStart(2, "0")}.jpg`,
+    }));
+    return { pageUrl, title: "Instagram post demo", images, partial: false };
+  },
+  confirm_gallery: ({ decision }) => {
+    const d = decision as { pageUrl: string; images: { index: number; url: string }[]; mode: StartMode };
+    d.images.forEach((image) => newItem(`instagram_demo_${String(image.index).padStart(2, "0")}.jpg`, image.url, 2 * MB, "images", { referer: d.pageUrl, description: `Gallery image ${image.index} from Instagram`, ...startStatus(d.mode) }));
+    return d.images.length;
+  },
+  refresh_gallery_item: ({ id }) => {
+    const item = Object.values(items).find((candidate) => candidate.id === String(id));
+    if (!item) throw new Error("The gallery download no longer exists");
+    item.url = `${item.url.split("?")[0]}?refreshed=${Date.now()}`;
+    item.status = "downloading";
+    item.error = null;
+    return { ...item };
+  },
   add_stream: ({ args }) => {
     const a = args as { stream: { url: string; kind: string; size?: number }; title?: string };
     return newItem(`${a.title ?? "stream"}.mp4`, a.stream.url, a.stream.size ?? null, "video", { kind: a.stream.kind === "dash" ? "dash" : "hls" });

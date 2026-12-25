@@ -122,3 +122,26 @@ async fn system_tools_that_cant_do_the_job_get_prisms_own_installed() {
         "current tools that run are used as they are"
     );
 }
+
+#[tokio::test]
+async fn non_youtube_auto_install_does_not_fetch_deno() {
+    let dir = tempfile::tempdir().unwrap();
+    let ytdlp = script(dir.path(), "yt-dlp", "2026.10.29");
+    ffmpeg(dir.path(), "ffmpeg", true);
+    ffmpeg(dir.path(), "ffprobe", true);
+    let svc = VideoService::new(
+        dir.path().join("tools"),
+        VideoOptions {
+            ytdlp_path: Some(ytdlp),
+            ffmpeg_path: Some(dir.path().join("ffmpeg")),
+            ..Default::default()
+        },
+    );
+
+    assert!(!svc.needs_tools_for_page(false).await);
+    let status = svc.ensure_tools_for_page(false, |_| {}).await.unwrap();
+    assert!(status.yt_dlp.path.is_some());
+    assert!(status.ffmpeg.path.is_some());
+    assert!(status.ffprobe.path.is_some());
+    assert!(status.deno.path.is_none());
+}

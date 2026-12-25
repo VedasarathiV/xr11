@@ -38,13 +38,36 @@ pub fn runs_on(schedule: &Schedule, date: NaiveDate) -> bool {
             .contains(&(date.weekday().number_from_monday() as u8))
 }
 
+fn stop_runs_on(
+    schedule: &Schedule,
+    date: NaiveDate,
+    start_time: Option<NaiveTime>,
+    stop_time: NaiveTime,
+) -> bool {
+    let crosses_midnight = start_time.is_some_and(|start| stop_time <= start);
+    if let Some(once) = schedule.once_date.as_deref().and_then(parse_date) {
+        let stop_date =
+            once.checked_add_signed(Duration::days(if crosses_midnight { 1 } else { 0 }));
+        return stop_date == Some(date);
+    }
+    if let Some(days) = &schedule.stop_days {
+        return days.is_empty() || days.contains(&(date.weekday().number_from_monday() as u8));
+    }
+    if crosses_midnight {
+        return date
+            .pred_opt()
+            .is_some_and(|start_day| runs_on(schedule, start_day));
+    }
+    runs_on(schedule, date)
+}
+
 /// Which schedule moments happened in `(prev, now]`?
 pub fn due(schedule: &Schedule, prev: NaiveDateTime, now: NaiveDateTime) -> Due {
     if !schedule.enabled || now <= prev {
         return Due::default();
     }
     let prev = prev.max(now - CATCH_UP);
-    let crossed = |time: Option<NaiveTime>| -> bool {
+    let crossed_start = |time: Option<NaiveTime>| -> bool {
         let Some(t) = time else { return false };
         // A window can span midnight, so check each day touched by (prev, now].
         let mut day = prev.date();
@@ -60,9 +83,25 @@ pub fn due(schedule: &Schedule, prev: NaiveDateTime, now: NaiveDateTime) -> Due 
         }
         false
     };
+    let crossed_stop = |time: Option<NaiveTime>| -> bool {
+        let Some(t) = time else { return false };
+        let start_time = schedule.start_time.as_deref().and_then(parse_time);
+        let mut day = prev.date();
+        while day <= now.date() {
+            let moment = day.and_time(t);
+            if moment > prev && moment <= now && stop_runs_on(schedule, day, start_time, t) {
+                return true;
+            }
+            day = day.succ_opt().unwrap_or(day);
+            if day == NaiveDate::MAX {
+                break;
+            }
+        }
+        false
+    };
     Due {
-        start: crossed(schedule.start_time.as_deref().and_then(parse_time)),
-        stop: crossed(schedule.stop_time.as_deref().and_then(parse_time)),
+        start: crossed_start(schedule.start_time.as_deref().and_then(parse_time)),
+        stop: crossed_stop(schedule.stop_time.as_deref().and_then(parse_time)),
     }
 }
 

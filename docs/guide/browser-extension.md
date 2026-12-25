@@ -50,7 +50,7 @@ Firefox only keeps unsigned extensions until it restarts, so choose one of:
 * **Try it now (until restart):** open **`about:debugging#/runtime/this-firefox`** →
   **Load Temporary Add-on…** → pick `manifest.json` inside the **`firefox`** folder. xr11 →
   Settings → Browser integration shows the folder (it's also in `xr11-firefox.zip` on the
-  [latest release](https://github.com/FortoGraphy/prism-download-manager/releases/latest)).
+  [latest release](https://github.com/VedasarathiV/xr11/releases/latest)).
 * **Permanent (Firefox Developer Edition / Nightly / ESR):** open `about:config`, set
   `xpinstall.signatures.required` to `false`, then open `about:addons` → gear icon →
   **Install Add-on From File…** → pick `xr11-firefox.zip`.
@@ -72,10 +72,30 @@ grab downloads before xr11 sees them.
 | "Extension ID" mismatch in Browser integration | You loaded a modified copy — use the store version; its ID is `mmcdeiglkbfbicdjboocmhehodogilfl`. |
 | Linux Flatpak/Snap browsers | Flatpak browsers can't run native helpers (browser limitation). Snap Firefox asks for permission once. Use a deb/rpm browser for full integration. |
 
+### Telegram links and files
+
+xr11 can take over a normal `http://` or `https://` file link shared in Telegram. Copy one link,
+open **Add URL** (`Ctrl+N` on Windows/Linux, `⌘N` on macOS), and continue; if the copied message contains several links, choose
+**Add all links** to review them together. In Telegram Web, right-click a link and choose
+**Download with xr11**. Automatic capture also works when a link is opened in a connected browser
+and its file type is enabled in **Settings → File types & capture**.
+
+Telegram's private chat attachments are different: Telegram Desktop transfers them through its
+own client, and Telegram Web can expose them as temporary `blob:` downloads. Those do not provide
+the stable HTTP file address xr11 needs, so Telegram handles those downloads itself. If you see
+the file remain in the browser's download list, check whether it is a `blob:` attachment; public
+HTTP(S) links can still be sent to xr11 using the steps above. Add URL and paste/drop capture now
+recognize private chat and invite links and explain this limitation instead of trying them as
+ordinary file URLs.
+
+The copy-and-paste flow works with other desktop apps too. It hands xr11 the public URL and lets
+the normal download dialog inspect the response, so signed HTTP links can work even when the URL
+does not end in a familiar file extension.
+
 ## Adding it by hand instead
 
 Rather not use the store? Download `xr11-chromium.zip` from the
-[latest release](https://github.com/FortoGraphy/prism-download-manager/releases/latest) (or
+[latest release](https://github.com/VedasarathiV/xr11/releases/latest) (or
 build it with `npm run build --prefix extension`), unzip it into a folder that stays, then on
 the browser's extensions page turn on **Developer mode** → **Load unpacked** → that folder.
 xr11 → Settings → Browser integration → *Add it by hand instead* walks you through it with

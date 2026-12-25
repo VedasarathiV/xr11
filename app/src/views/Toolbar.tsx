@@ -28,34 +28,35 @@ export function Toolbar() {
 
   return (
     <header className="toolbar" data-tauri-drag-region role="toolbar" aria-label={t("Download actions")}>
-      <button type="button" className="btn btn--primary" onClick={actions.openAddUrl} data-tip={t("Add a download address")} data-kbd={kbd("Ctrl N")}>
-        <Icon name="plus" size={16} strokeWidth={2} />
+      <button type="button" className="btn btn--primary btn--download" onClick={actions.openAddUrl} data-tip={t("Add a download address")} data-kbd={kbd("Ctrl N")}>
+        <Icon name="download" size={16} strokeWidth={2} />
         {t("Add URL")}
       </button>
       <IconButton icon="resume" label={t("Resume")} kbd="Space" disabled={!anyResumable} onClick={() => actions.resume(selection)} />
       <IconButton icon="pause" label={t("Pause")} kbd="Space" disabled={!anyPausable} onClick={() => actions.pause(selection)} />
       <IconButton icon="stop-all" label={t("Stop all")} onClick={actions.pauseAll} />
       <span className="tb-sep" />
-      <IconButton icon="delete" label={t("Delete")} kbd="Del" disabled={!selection.length} onClick={() => actions.requestDelete(selection)} />
-      <IconButton icon="delete-completed" label={t("Remove completed from the list")} disabled={!hasFinished} onClick={() => void attempt(api.removeCompleted(), t("Could not remove completed downloads"))} />
+      <IconButton className="toolbar__hide-narrow" icon="delete" label={t("Delete")} kbd="Del" disabled={!selection.length} onClick={() => actions.requestDelete(selection)} />
+      <IconButton className="toolbar__hide-narrow" icon="delete-completed" label={t("Remove completed from the list")} disabled={!hasFinished} onClick={() => void attempt(api.removeCompleted(), t("Could not remove completed downloads"))} />
       <span className="tb-sep" />
-      <IconButton icon="start-queue" label={queue ? t("Start {name}", { name: displayName(queue.name) }) : t("Start queue")} disabled={!queue || queue.running} onClick={() => queue && void attempt(api.startQueue(queue.id))} />
-      <IconButton icon="stop-queue" label={queue ? t("Stop {name}", { name: displayName(queue.name) }) : t("Stop queue")} disabled={!queue || !queue.running} onClick={() => queue && void attempt(api.stopQueue(queue.id))} />
-      <IconButton icon="scheduler" label={t("Scheduler")} onClick={() => ui().openSheet({ kind: "scheduler", queueId: queue?.id })} />
+      <IconButton className="toolbar__hide-narrow" icon="start-queue" label={queue ? t("Start {name}", { name: displayName(queue.name) }) : t("Start queue")} disabled={!queue || queue.running} onClick={() => queue && void attempt(api.startQueue(queue.id))} />
+      <IconButton className="toolbar__hide-narrow" icon="stop-queue" label={queue ? t("Stop {name}", { name: displayName(queue.name) }) : t("Stop queue")} disabled={!queue || !queue.running} onClick={() => queue && void attempt(api.stopQueue(queue.id))} />
+      <IconButton className="toolbar__hide-narrow" icon="scheduler" label={t("Scheduler")} onClick={() => ui().openSheet({ kind: "scheduler", queueId: queue?.id })} />
       <span className="tb-sep" />
-      <IconButton icon="grabber" label={t("Site grabber")} onClick={() => ui().openSheet({ kind: "grabber" })} />
-      <IconButton icon="batch" label={t("Batch download")} onClick={() => ui().openDialog({ kind: "batch" })} />
-      <IconButton icon="convert" label={t("Tools")} onClick={actions.openTools} />
+      <IconButton className="toolbar__hide-narrow" icon="grabber" label={t("Site grabber")} onClick={() => ui().openSheet({ kind: "grabber" })} />
+      <IconButton className="toolbar__hide-narrow" icon="batch" label={t("Batch download")} onClick={() => ui().openDialog({ kind: "batch" })} />
+      <IconButton className="toolbar__hide-narrow" icon="convert" label={t("Tools")} onClick={actions.openTools} />
       <IconButton
         icon="speed-limiter"
         label={limiter ? t("Speed limiter on · {limit}", { limit: `${formatBytes(limit)}/s` }) : t("Speed limiter off")}
+        className="toolbar__hide-narrow"
         kbd="Ctrl L"
         pressed={limiter}
         onClick={() => void actions.toggleLimiter()}
       />
-      <IconButton icon="mini-mode" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />
+      <IconButton className="toolbar__hide-narrow" icon="mini-mode" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />
       <span className="spacer" data-tauri-drag-region />
-      <IconButton icon="bolt" label={t("Command palette")} kbd="Ctrl Shift P" onClick={() => ui().openPalette()} />
+      <IconButton className="toolbar__hide-narrow" icon="bolt" label={t("Command palette")} kbd="Ctrl Shift P" onClick={() => ui().openPalette()} />
       <SearchBox />
       <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />
       <Caption />

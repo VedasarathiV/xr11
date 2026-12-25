@@ -37,9 +37,16 @@ pub enum Invocation {
         manifest_dir: Option<PathBuf>,
         host_path: Option<PathBuf>,
     },
+    Mcp,
+    Command(Vec<String>),
     Help,
     Version,
 }
+
+pub const COMMANDS: &[&str] = &[
+    "add", "list", "get", "wait", "pause", "resume", "remove", "stats", "limit", "queues", "queue",
+    "open",
+];
 
 pub const USAGE: &str = "\
 prism-native-host — xr11 browser integration bridge
@@ -54,6 +61,20 @@ USAGE (normally started by the browser through native messaging):
 Browsers: chrome, chromium, edge, brave, vivaldi, opera, chrome-for-testing, firefox, zen, waterfox, all.
 `status` prints a JSON array of per-browser registration states.";
 
+pub const COMMAND_USAGE: &str = "\
+xr11 CLI (enable MCP & CLI in Settings first)
+
+  add <url>... [--folder <dir>] [--name <file name>] [--later | --queue <queue>]
+               [--quality best|audio|<height>] [--wait]
+  list [--status all|active|unfinished|finished|failed|paused|queued|trash] [--search <text>] [--limit <n>]
+  get <id> | wait <id>... [--timeout <seconds>]
+  pause <id>... | --all
+  resume <id>... | --all
+  remove <id>... | stats | queues
+  queue start|stop <queue> | limit <rate>|off | open | mcp
+
+Append --json to a command for structured output.";
+
 fn is_subcommand(s: &str) -> bool {
     matches!(
         s,
@@ -66,7 +87,8 @@ fn is_subcommand(s: &str) -> bool {
             | "--version"
             | "-V"
             | "version"
-    )
+            | "mcp"
+    ) || COMMANDS.contains(&s)
 }
 
 /// Classifies `args` (without argv[0]).
@@ -79,8 +101,15 @@ pub fn classify(args: &[String]) -> Result<Invocation, String> {
             caller: browser_caller(args),
         });
     }
+    if COMMANDS.contains(&first.as_str()) {
+        return Ok(Invocation::Command(args.to_vec()));
+    }
     let rest = &args[1..];
     match first.as_str() {
+        "mcp" => Ok(Invocation::Mcp),
+        "help" | "--help" | "-h" if rest.first().map(String::as_str) == Some("commands") => {
+            Ok(Invocation::Command(Vec::new()))
+        }
         "help" | "--help" | "-h" => Ok(Invocation::Help),
         "version" | "--version" | "-V" => Ok(Invocation::Version),
         cmd => {
@@ -212,6 +241,19 @@ mod tests {
         assert_eq!(
             classify(&v(&["registerx"])).unwrap(),
             Invocation::Host { caller: None }
+        );
+    }
+
+    #[test]
+    fn cli_and_mcp_are_separate_from_browser_messages() {
+        assert_eq!(classify(&v(&["mcp"])).unwrap(), Invocation::Mcp);
+        assert_eq!(
+            classify(&v(&["add", "https://example.com/a.zip"])).unwrap(),
+            Invocation::Command(v(&["add", "https://example.com/a.zip"]))
+        );
+        assert_eq!(
+            classify(&v(&["help", "commands"])).unwrap(),
+            Invocation::Command(Vec::new())
         );
     }
 

@@ -22,6 +22,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const [pinned, setPinned] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [limitDraft, setLimitDraft] = useState<number | null>(null);
+  const [refreshingGallery, setRefreshingGallery] = useState(false);
 
   if (!item)
     return (
@@ -37,7 +38,26 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const p = progressOf(item, progress);
   const status = progress?.status ?? item.status;
   const segments = details?.segments ?? [];
-  const active = segments.filter((s) => s.state === "active" && s.pos < s.end).length;
+  const active = progress?.connections ?? segments.filter((s) => s.state === "active" && s.pos < s.end).length;
+  const targetConnections = progress?.targetConnections
+    ?? (item.kind === "video" || item.kind === "torrent" ? null : item.connections);
+  const perServerCap = settings?.connection.maxConnectionsPerHost ?? 0;
+  const usingRequested = t("Using {effective} of {requested} requested connections", {
+    effective: targetConnections ?? item.connections,
+    requested: item.connections,
+  });
+  const connectionHint = item.resumable === false
+    ? t("The server does not support ranges: one connection, restarts from zero if interrupted")
+    : targetConnections != null && targetConnections < item.connections
+      ? progress?.serverLimit != null &&
+        targetConnections === Math.min(item.connections, progress.serverLimit, perServerCap || Number.MAX_SAFE_INTEGER)
+        ? `${usingRequested} · ${t("Server allows {count} connections", { count: progress.serverLimit })}`
+        : perServerCap > 0 && targetConnections === Math.min(item.connections, perServerCap)
+          ? `${usingRequested} · ${t("Connections per server")}: ${perServerCap}`
+          : usingRequested
+      : progress?.serverLimit != null
+        ? t("Server allows {count} connections", { count: progress.serverLimit })
+        : progress?.detail || undefined;
   const unit = item.kind === "hls" || item.kind === "dash" ? "segments" : "bytes";
   const history = details?.speedHistory.slice(-60) ?? [];
   const limit = limitDraft ?? item.speedLimit;
@@ -89,7 +109,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           {sv.label}
         </span>
         {item.media?.section && <span className="badge">{t("Part {range}", { range: ltr(formatRange(item.media.section)) })}</span>}
-        {item.resumable !== false && (
+        {item.resumable === true && (
           <span className="badge badge--success">
             <Icon name="shield" size={12} strokeWidth={2} /> {t("Resumable")}
           </span>
@@ -115,14 +135,22 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
               <div className="kpi__v tnum">{status === "downloading" ? formatDuration(progress?.etaSecs) : "—"}</div>
             </div>
             <div>
-              <div className="kpi__k">{t("Connections")}</div>
+              <div
+                className="kpi__k"
+                data-tip={connectionHint}
+              >{t("Connections")}</div>
               <div className="kpi__v tnum">
-                {active}
-                <small> / {item.connections}</small>
+                {(item.kind === "video" && targetConnections == null) || (item.kind === "torrent" && !progress)
+                  ? "—"
+                  : active}
+                {targetConnections != null && <small> / {targetConnections}</small>}
               </div>
             </div>
           </div>
         </div>
+        {targetConnections != null && targetConnections < item.connections && connectionHint && (
+          <div className="t-small">{connectionHint}</div>
+        )}
         <ProgressBar value={p.fraction} state={sv.bar} size="thick" label={t("Progress")} />
         <div className="map">
           <span>{t("File map")}</span>
@@ -133,6 +161,20 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           <div className="banner banner--danger">
             <Icon name="status-error" size={16} />
             <span>{item.error}</span>
+            {item.category === "images" && item.description.startsWith("Gallery image ") && (
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                disabled={refreshingGallery}
+                onClick={async () => {
+                  setRefreshingGallery(true);
+                  await attempt(api.refreshGalleryItem(id), t("Could not restart the download"));
+                  setRefreshingGallery(false);
+                }}
+              >
+                {refreshingGallery ? t("Checking…") : t("Refresh from source")}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -204,7 +246,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           </button>
         ) : (
           <button type="button" className="btn btn--primary" onClick={() => void attempt(api.startItems([id]), t("Could not resume"))}>
-            <Icon name="resume" size={15} /> {t("Resume")}
+            <Icon name="resume" size={15} /> {status === "failed" ? t("Retry") : t("Resume")}
           </button>
         )}
       </footer>

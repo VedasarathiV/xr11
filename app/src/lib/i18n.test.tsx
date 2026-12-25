@@ -1,6 +1,6 @@
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CATALOGS, LANGUAGES, type PluralEntry, resolveLanguage, setLanguage, t, tr } from "./i18n";
+import { LANGUAGES, loadCatalog, type PluralEntry, resolveLanguage, setLanguage, t, tr } from "./i18n";
 
 // The app's own code (no tests, no demo data), as text.
 const SOURCES = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../lib/mock.ts"], {
@@ -35,8 +35,8 @@ describe("translations", () => {
 
   for (const { code } of LANGUAGES) {
     if (code === "en") continue;
-    it(`${code} has every text, with the same placeholders`, () => {
-      const catalog = CATALOGS[code];
+    it(`${code} has every text, with the same placeholders`, async () => {
+      const catalog = await loadCatalog(code);
       const missing = [...keys.keys()].filter((k) => !(k in catalog));
       expect(missing, `missing in ${code}.json`).toEqual([]);
       for (const [key, entry] of Object.entries(catalog)) {
@@ -47,21 +47,23 @@ describe("translations", () => {
         if (typeof entry !== "string") expect(entry.other, `${code}: ${key} needs "other"`).toBeTruthy();
       }
     });
-    it(`${code} has no texts the code no longer uses`, () => {
-      const unused = Object.keys(CATALOGS[code]).filter((k) => !keys.has(k));
+    it(`${code} has no texts the code no longer uses`, async () => {
+      const catalog = await loadCatalog(code);
+      const unused = Object.keys(catalog).filter((k) => !keys.has(k));
       expect(unused, `unused in ${code}.json`).toEqual([]);
     });
   }
 
-  it("plural texts have English forms and plural forms everywhere", () => {
-    const pluralKeys = [...keys.keys()].filter((k) => LANGUAGES.some(({ code }) => typeof CATALOGS[code][k] === "object"));
+  it("plural texts have English forms and plural forms everywhere", async () => {
+    const catalogs = Object.fromEntries(await Promise.all(LANGUAGES.map(async ({ code }) => [code, await loadCatalog(code)]))) as Record<(typeof LANGUAGES)[number]["code"], Record<string, string | PluralEntry>>;
+    const pluralKeys = [...keys.keys()].filter((k) => LANGUAGES.some(({ code }) => typeof catalogs[code][k] === "object"));
     for (const k of pluralKeys) {
-      const en = CATALOGS.en[k] as PluralEntry | undefined;
+      const en = catalogs.en[k] as PluralEntry | undefined;
       expect(en?.one && en?.other, `en.json needs one/other for ${k}`).toBeTruthy();
       expect(placeholders(k), `${k} must use {count}`).toContain("count");
-      for (const { code } of LANGUAGES) expect(typeof CATALOGS[code][k], `${code}: ${k} must be plural`).toBe("object");
+      for (const { code } of LANGUAGES) expect(typeof catalogs[code][k], `${code}: ${k} must be plural`).toBe("object");
     }
-    for (const k of Object.keys(CATALOGS.en)) expect(keys.has(k), `en.json: unused ${k}`).toBe(true);
+    for (const k of Object.keys(catalogs.en)) expect(keys.has(k), `en.json: unused ${k}`).toBe(true);
   });
 });
 
@@ -89,9 +91,12 @@ describe("t()", () => {
     expect(t("A text nobody translated {x}", { x: 5 })).toBe("A text nobody translated 5");
   });
 
-  it("chooses plural forms by language", () => {
-    CATALOGS.en["{count} test files"] = { one: "{count} test file", other: "{count} test files" };
-    CATALOGS.cs["{count} test files"] = { one: "{count} soubor", few: "{count} soubory", other: "{count} souborů" };
+  it("chooses plural forms by language", async () => {
+    const en = await loadCatalog("en");
+    const cs = await loadCatalog("cs");
+    await loadCatalog("de");
+    en["{count} test files"] = { one: "{count} test file", other: "{count} test files" };
+    cs["{count} test files"] = { one: "{count} soubor", few: "{count} soubory", other: "{count} souborů" };
     try {
       expect(t("{count} test files", { count: 1 })).toBe("1 test file");
       expect(t("{count} test files", { count: 3 })).toBe("3 test files");
@@ -100,8 +105,8 @@ describe("t()", () => {
       setLanguage("de");
       expect(t("{count} test files", { count: 1 })).toBe("1 test file");
     } finally {
-      delete CATALOGS.en["{count} test files"];
-      delete CATALOGS.cs["{count} test files"];
+      delete en["{count} test files"];
+      delete cs["{count} test files"];
     }
   });
 

@@ -1,11 +1,8 @@
-import { useEffect } from "react";
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
-import { patchSettings } from "../../lib/actions";
 import { t, tk } from "../../lib/i18n";
 import { useApp } from "../../lib/store";
 import { useUi } from "../../lib/ui";
-import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
 type Change = { icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" };
@@ -88,7 +85,7 @@ export function WhatsNewSheet() {
       <ChangeList changes={PREVIOUS.changes} />
       <p className="whatsnew__star t-small text-secondary">
         <Icon name="shield" size={14} className="text-accent" />
-        <span>{t("xr11 is yours: no accounts, no ads and no telemetry. Everything stays on this computer.")}</span>
+        <span>{t("xr11 has no accounts, ads, telemetry, cloud sync, or hosted download service. Settings and history stay on this device unless you export them. Downloads go directly to the sources you choose.")}</span>
       </p>
     </div>
   );
@@ -129,34 +126,4 @@ function ChangeList({ changes }: { changes: Change[] }) {
       ))}
     </ul>
   );
-}
-
-/**
- * Opens "What's new" once after xr11 was updated, when the main window is on screen (not while
- * it starts hidden in the tray). A fresh install shows the onboarding instead and only records
- * the version.
- */
-export function useWhatsNew() {
-  const version = useApp((s) => s.version);
-  const seen = useApp((s) => s.settings?.lastSeenVersion);
-  const onboarded = useApp((s) => s.settings?.onboardingDone);
-  useEffect(() => {
-    if (!version || seen === undefined || onboarded === undefined || seen === version) return;
-    if (!onboarded || (seen && !versionNewer(version, seen))) {
-      void patchSettings({ lastSeenVersion: version });
-      return;
-    }
-    const show = () => {
-      if (document.visibilityState !== "visible") return false;
-      if (!useUi.getState().sheet) useUi.getState().openSheet({ kind: "whatsnew" });
-      void patchSettings({ lastSeenVersion: version });
-      return true;
-    };
-    if (show()) return;
-    const onVisible = () => {
-      if (show()) document.removeEventListener("visibilitychange", onVisible);
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [version, seen, onboarded]);
 }

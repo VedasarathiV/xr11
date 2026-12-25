@@ -308,6 +308,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       role="row"
       aria-rowindex={index + 1}
       aria-selected={selected}
+      data-status={status}
       data-row-id={id}
       style={{ transform: `translateY(${top}px)` }}
       onMouseDown={(e) => onMouseDown(e, id)}

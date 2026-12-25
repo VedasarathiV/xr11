@@ -42,7 +42,8 @@ async wait() -> Result<Completed, EngineError>   // Err(Paused) / Err(Cancelled)
 
 Data types (all `serde` Serialize/Deserialize):
 
-* `EngineConfig`: `user_agent`, `max_connections_cap` (32), `default_connections` (8),
+* `EngineConfig`: `user_agent`, `max_connections_cap` (32 by default, configurable to 64),
+  `default_connections` (8),
   `initial_connections` (4), `min_split_size` (1 MiB), `min_request_size` (4 MiB),
   `max_request_size` (16 MiB), `write_buffer` (1 MiB), `memory_budget` (64 MiB),
   `connect_timeout` (15 s), `read_timeout` (30 s, stall detection), `max_retries` (10),
@@ -71,7 +72,7 @@ Data types (all `serde` Serialize/Deserialize):
   Vec<SegmentView {start, pos, end, speed, status: Active|Idle|Done|Retrying|Failed}>}`.
   For media jobs each `SegmentView` is one media segment (`start = index`).
 * `DownloadEvent`: `Probed(ProbeInfo)`, `StateChanged{state}`, `SegmentSplit{at, end,
-  race}`, `Retrying{reason, attempt, delay}`, `ServerLimitDetected{connections}`,
+  race}`, `Retrying{reason, attempt, delay}`, `ServerLimitDetected{host, connections}`,
   `LinkExpired`, `UrlChanged{url}`, `Restarted{reason}`, `Completed(Completed)`,
   `Failed{error}`. Progress is not an event; poll `snapshot()`.
 * `Completed {path, size, checksum_ok, elapsed, transferred, extra_files, warning}`.

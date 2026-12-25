@@ -20,6 +20,7 @@ pub enum ItemKind {
     Dash,
     Video,
     Torrent,
+    Telegram,
 }
 
 impl ItemKind {
@@ -31,6 +32,7 @@ impl ItemKind {
             ItemKind::Dash => "dash",
             ItemKind::Video => "video",
             ItemKind::Torrent => "torrent",
+            ItemKind::Telegram => "telegram",
         }
     }
 
@@ -41,6 +43,7 @@ impl ItemKind {
             "dash" => ItemKind::Dash,
             "video" => ItemKind::Video,
             "torrent" => ItemKind::Torrent,
+            "telegram" => ItemKind::Telegram,
             _ => ItemKind::Http,
         }
     }
@@ -198,6 +201,12 @@ pub struct Progress {
     pub speed: u64,
     pub eta_secs: Option<u64>,
     pub connections: u32,
+    /// Connections the engine is currently aiming for after learned server limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_connections: Option<u32>,
+    /// Connections the current server was observed to allow, if it refused more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_limit: Option<u32>,
     /// Human-readable detail: "Muxing", "Retrying in 4 s", ...
     pub detail: Option<String>,
     /// Share done (0–1) when the size isn't known until the end (a part of a video, cut by
@@ -254,6 +263,9 @@ pub struct Schedule {
     pub stop_time: Option<String>,
     /// ISO weekdays 1 = Monday … 7 = Sunday. Empty = every day.
     pub days: Vec<u8>,
+    /// Calendar weekdays on which the stop time fires. `None` follows the selected start days,
+    /// moving to the next calendar day when the time window crosses midnight.
+    pub stop_days: Option<Vec<u8>>,
     /// Run once on `date` ("YYYY-MM-DD") instead of repeating.
     pub once_date: Option<String>,
     /// Re-check failed items when the queue starts.

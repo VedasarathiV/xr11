@@ -39,7 +39,7 @@ function newQueue(position: number): Queue {
     position,
     builtin: false,
     running: false,
-    schedule: { enabled: false, startTime: "01:00", stopTime: null, days: [], onceDate: null, retryFailed: true, onComplete: { type: "none" }, wake: false },
+    schedule: { enabled: false, startTime: "01:00", stopTime: null, days: [], stopDays: null, onceDate: null, retryFailed: true, onComplete: { type: "none" }, wake: false },
   };
 }
 
@@ -73,6 +73,9 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
   const set = (patch: Partial<Queue>) => setDraft({ ...draft, ...patch });
   const setS = (patch: Partial<Queue["schedule"]>) => setDraft({ ...draft, schedule: { ...draft.schedule, ...patch } });
   const repeat = repeatOf(draft);
+  const overnight = isOvernight(s.startTime ?? null, s.stopTime ?? null);
+  const defaultStopDays = overnight ? shiftDays(s.days, 1) : s.days;
+  const effectiveStopDays = s.stopDays ?? defaultStopDays;
   const isNew = !saved;
   const next = nextRuns.find(([id]) => id === draft.id)?.[1];
 
@@ -135,6 +138,19 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
 
         {tab === "schedule" ? (
           <div className={`qbody${s.enabled ? "" : " is-off"}`}>
+            <div className="frow frow--start">
+              <span>{t("Quick preset")}</span>
+              <div className="inline">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setS({ enabled: true, startTime: "22:00", stopTime: "07:00", days: [], stopDays: null, onceDate: null })}
+                >
+                  <Icon name="moon" size={15} /> {t("Overnight download (22:00–07:00)")}
+                </button>
+                <span className="hint">{t("Every day. Starts at 22:00 and pauses unfinished downloads at 07:00.")}</span>
+              </div>
+            </div>
             <div className="frow">
               <span>{t("Repeat")}</span>
               <Segmented<Repeat>
@@ -144,10 +160,10 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
                 onChange={(r) =>
                   setS(
                     r === "once"
-                      ? { onceDate: new Date().toISOString().slice(0, 10), days: [] }
+                      ? { onceDate: new Date().toISOString().slice(0, 10), days: [], stopDays: null }
                       : r === "daily"
-                        ? { onceDate: null, days: [] }
-                        : { onceDate: null, days: s.days.length && s.days.length < 7 ? s.days : [1, 2, 3, 4, 5] },
+                        ? { onceDate: null, days: [], stopDays: null }
+                        : { onceDate: null, days: s.days.length && s.days.length < 7 ? s.days : [1, 2, 3, 4, 5], stopDays: null },
                   )
                 }
                 options={[
@@ -162,7 +178,15 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
               <div className="inline">
                 <label className="input time">
                   <Icon name="clock" size={15} />
-                  <input type="time" aria-label={t("Start time")} value={s.startTime ?? ""} onChange={(e) => setS({ startTime: e.target.value || null })} />
+                  <input
+                    type="time"
+                    aria-label={t("Start time")}
+                    value={s.startTime ?? ""}
+                    onChange={(e) => {
+                      const startTime = e.target.value || null;
+                      setS({ startTime, ...(isOvernight(startTime, s.stopTime ?? null) !== overnight ? { stopDays: null } : {}) });
+                    }}
+                  />
                 </label>
                 {repeat === "once" && (
                   <label className="input date">
@@ -188,13 +212,52 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
             <div className="frow">
               <span>{t("Stop at")}</span>
               <div className="inline">
-                <Checkbox checked={!!s.stopTime} label={t("Stop at a time")} onChange={(v) => setS({ stopTime: v ? "07:00" : null })} />
+                <Checkbox checked={!!s.stopTime} label={t("Stop at a time")} onChange={(v) => setS({ stopTime: v ? "07:00" : null, stopDays: null })} />
                 <label className="input time">
-                  <input type="time" aria-label={t("Stop time")} disabled={!s.stopTime} value={s.stopTime ?? ""} onChange={(e) => setS({ stopTime: e.target.value || null })} />
+                  <input
+                    type="time"
+                    aria-label={t("Stop time")}
+                    disabled={!s.stopTime}
+                    value={s.stopTime ?? ""}
+                    onChange={(e) => {
+                      const stopTime = e.target.value || null;
+                      setS({ stopTime, ...(isOvernight(s.startTime ?? null, stopTime) !== overnight ? { stopDays: null } : {}) });
+                    }}
+                  />
                 </label>
                 <span className="hint">{t("Unfinished files pause and continue next time")}</span>
               </div>
             </div>
+            {repeat === "days" && overnight && (
+              <div className="frow">
+                <span>{t("Stop days")}</span>
+                <div className="inline">
+                  <div className="days" role="group" aria-label={t("Stop days")}>
+                    {DAYS.map((d, i) => {
+                      const n = i + 1;
+                      const activeDays = effectiveStopDays.length ? effectiveStopDays : [1, 2, 3, 4, 5, 6, 7];
+                      const on = activeDays.includes(n);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`day${on ? " on" : ""}`}
+                          aria-pressed={on}
+                          onClick={() => {
+                            if (on && activeDays.length === 1) return;
+                            const next = on ? activeDays.filter((x) => x !== n) : [...activeDays, n].sort();
+                            setS({ stopDays: next.length === 7 ? [] : next });
+                          }}
+                        >
+                          {t(d)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="hint">{t("Stop days use the calendar day of the stop time.")}</span>
+                </div>
+              </div>
+            )}
             <div className="frow">
               <span>{t("Simultaneous")}</span>
               <div className="inline">
@@ -251,6 +314,7 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
                 )}
               </div>
             </div>
+            <ScheduleCalendar schedule={s} />
           </div>
         ) : (
           <QueueFiles id={draft.id} />
@@ -297,12 +361,109 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
 
 export function scheduleSummary(q: Queue): string {
   const s = q.schedule;
-  const at = s.startTime ?? "—";
-  if (s.onceDate) return t("{date} at {time}", { date: s.onceDate, time: at });
-  if (!s.days.length || s.days.length === 7) return t("Daily at {time}", { time: at });
-  if (s.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time: at });
-  if (s.days.join() === "6,7") return t("Weekends at {time}", { time: at });
-  return t("{days} at {time}", { days: s.days.map((d) => t(DAYS[d - 1])).join(" "), time: at });
+  const start = s.startTime ?? "—";
+  const at = s.stopTime ? `${start}–${s.stopTime}` : start;
+  const summary = s.onceDate
+    ? t("{date} at {time}", { date: s.onceDate, time: at })
+    : !s.days.length || s.days.length === 7
+      ? t("Daily at {time}", { time: at })
+      : s.days.join() === "1,2,3,4,5"
+        ? t("Weekdays at {time}", { time: at })
+        : s.days.join() === "6,7"
+          ? t("Weekends at {time}", { time: at })
+          : t("{days} at {time}", { days: s.days.map((d) => t(DAYS[d - 1])).join(" "), time: at });
+  if (s.onceDate || !isOvernight(s.startTime ?? null, s.stopTime ?? null) || s.stopDays == null) return summary;
+  const stopDays = s.stopDays.length ? s.stopDays.map((d) => t(DAYS[d - 1])).join(" ") : t("Every day");
+  return `${summary} · ${t("Stops on {days}", { days: stopDays })}`;
+}
+
+function isOvernight(start: string | null, stop: string | null): boolean {
+  return !!start && !!stop && stop <= start;
+}
+
+function shiftDays(days: number[], offset: number): number[] {
+  if (!days.length) return [];
+  return [...new Set(days.map((day) => ((day - 1 + offset) % 7) + 1))].sort((a, b) => a - b);
+}
+
+function ScheduleCalendar({ schedule }: { schedule: Queue["schedule"] }) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const dates = Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() + offset);
+    return date;
+  });
+
+  return (
+    <div className="qcalendar" role="group" aria-label={t("Schedule calendar")}>
+      <div className="qcalendar__head">
+        <b>{t("Next 7 days")}</b>
+        {!schedule.enabled && <span>{t("Schedule disabled")}</span>}
+      </div>
+      <div className="qcalendar__grid">
+        {dates.map((date) => {
+          const starts = scheduledStartOn(schedule, date) && schedule.startTime != null && isFutureOccurrence(date, schedule.startTime);
+          const stops = scheduledStopOn(schedule, date) && schedule.stopTime != null && isFutureOccurrence(date, schedule.stopTime);
+          const weekday = isoWeekday(date);
+          return (
+            <div className={`qcalendar__day${starts || stops ? " has-event" : ""}${schedule.enabled ? "" : " is-off"}`} key={date.getTime()}>
+              <div className="qcalendar__day-head">
+                <span>{t(DAYS[weekday - 1])}</span>
+                <small>{date.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })}</small>
+              </div>
+              <div className="qcalendar__events">
+                {starts && schedule.startTime && <span className="qcalendar__event qcalendar__event--start">{t("Starts {time}", { time: schedule.startTime })}</span>}
+                {stops && schedule.stopTime && <span className="qcalendar__event qcalendar__event--stop">{t("Stops {time}", { time: schedule.stopTime })}</span>}
+                {!starts && !stops && <span className="qcalendar__empty">{t("No scheduled event")}</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function scheduledStartOn(schedule: Queue["schedule"], date: Date): boolean {
+  if (!schedule.startTime) return false;
+  if (schedule.onceDate) return localDateKey(date) === schedule.onceDate;
+  return schedule.days.length === 0 || schedule.days.includes(isoWeekday(date));
+}
+
+function scheduledStopOn(schedule: Queue["schedule"], date: Date): boolean {
+  if (!schedule.stopTime) return false;
+  const overnight = isOvernight(schedule.startTime ?? null, schedule.stopTime);
+  if (schedule.onceDate) {
+    const stopDate = new Date(`${schedule.onceDate}T00:00:00`);
+    if (Number.isNaN(stopDate.getTime())) return false;
+    if (overnight) stopDate.setDate(stopDate.getDate() + 1);
+    return localDateKey(date) === localDateKey(stopDate);
+  }
+  const weekday = isoWeekday(date);
+  if (schedule.stopDays != null) return schedule.stopDays.length === 0 || schedule.stopDays.includes(weekday);
+  if (overnight) {
+    const startDate = new Date(date);
+    startDate.setDate(startDate.getDate() - 1);
+    return scheduledStartOn(schedule, startDate);
+  }
+  return scheduledStartOn(schedule, date);
+}
+
+function isoWeekday(date: Date): number {
+  return ((date.getDay() + 6) % 7) + 1;
+}
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function isFutureOccurrence(date: Date, time: string): boolean {
+  const [hours, minutes] = time.split(":").map(Number);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return false;
+  const occurrence = new Date(date);
+  occurrence.setHours(hours, minutes, 0, 0);
+  return occurrence >= new Date();
 }
 
 function QueueCount({ id }: { id: string }) {

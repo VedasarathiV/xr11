@@ -1,9 +1,9 @@
 /* ==========================================================================
    xr11 — Design Tokens
    --------------------------------------------------------------------------
-   Identity: "xr11 Graphite" — soft charcoal, crisp text and system blue. A calm,
-   macOS-friendly desktop tool: flat surfaces, a clear accent, no decoration
-   that competes with the download list.
+   Identity: "xr11 Amber Graphite" — quiet graphite surfaces, crisp text, a
+   warm download action, and a bright selected navigation pill. Transfer data
+   stays visually primary; decoration does not compete with the download list.
 
    Single source of truth for colour, type, spacing, radii, elevation, glass
    materials and motion. Import once, before base.css:
@@ -14,10 +14,10 @@
 
    Theme & accent are selected with attributes on <html>:
 
-     <html data-theme="dark" data-accent="steel" data-density="comfortable">
+     <html data-theme="dark" data-accent="amber" data-density="comfortable">
 
      data-theme    dark | light                     (required; dark is default)
-     data-accent   steel | graphite | jade | crimson
+     data-accent   amber | steel | graphite | jade | crimson
      data-density  comfortable | compact
 
    Glass can be disabled with  <html class="no-blur">  (user setting, weak GPU,
@@ -70,6 +70,12 @@
 
   --font-features: "cv05" 1, "cv08" 1, "ss03" 1;
   --font-features-num: "tnum" 1, "cv05" 1, "zero" 0;
+
+  /* Download actions keep a warm, high-contrast brand color across user accent choices. */
+  --download-action: #ffad3d;
+  --download-action-hover: #ffc064;
+  --download-action-ink: #201407;
+  --download-action-rgb: 255 173 61;
 
   /* ---- Spacing (4 px grid, 2 px half-steps for dense controls) ---------- */
   --space-0: 0;
@@ -401,18 +407,37 @@
      --accent-2        secondary stop for gradients
    -------------------------------------------------------------------------- */
 
-/* Blue — the xr11 default accent, tuned for macOS contrast. */
+/* Amber — warm transfer feedback inspired by the app's local-first identity. */
 :root,
+[data-accent="amber"] {
+  --accent: #ffb454; --accent-rgb: 255 180 84;
+  --accent-solid: #ffad3d; --accent-solid-hover: #ffc064; --accent-contrast: #201407;
+  --accent-2: #d9872d;
+}
+[data-theme="light"]:not([data-accent]),
+[data-theme="light"][data-accent="amber"] {
+  --accent: #9a4d00; --accent-rgb: 154 77 0;
+  --accent-solid: #9a4d00; --accent-solid-hover: #7f3f00; --accent-contrast: #ffffff;
+  --accent-2: #b96817;
+}
+
+/* Blue — available as an explicit user accent. */
 [data-accent="steel"] {
   --accent: #0a84ff; --accent-rgb: 10 132 255;
   --accent-solid: #0066cc; --accent-solid-hover: #075fba; --accent-contrast: #ffffff;
   --accent-2: #5e9ce6;
 }
-[data-theme="light"]:not([data-accent]),
 [data-theme="light"][data-accent="steel"] {
   --accent: #0066cc; --accent-rgb: 0 102 204;
   --accent-solid: #0066cc; --accent-solid-hover: #0058b3; --accent-contrast: #ffffff;
   --accent-2: #3478c8;
+}
+
+[data-theme="light"] {
+  --download-action: #9a4d00;
+  --download-action-hover: #7f3f00;
+  --download-action-ink: #ffffff;
+  --download-action-rgb: 154 77 0;
 }
 
 /* Graphite — monochrome chrome, for people who want no colour at all. */

@@ -7,6 +7,7 @@ mod i18n;
 mod integration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod sound;
+mod telegram_jobs;
 mod tray;
 mod updates;
 mod windows;
@@ -14,13 +15,15 @@ mod windows;
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
 use prism_core::settings::Settings;
+use prism_telegram::TelegramConnector;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
+use telegram_jobs::TelegramJobs;
 
 pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
@@ -129,6 +132,18 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("xr11 failed to start: {e:#}"))?;
             app.manage(core.clone());
+            app.manage(Arc::new(TelegramConnector::default()));
+            app.manage(TelegramJobs::default());
+            let scheduler = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    let core = scheduler.state::<Core>().inner().clone();
+                    let connector = scheduler.state::<Arc<TelegramConnector>>().inner().clone();
+                    let jobs = scheduler.state::<TelegramJobs>().inner().clone();
+                    jobs.admit_queued(core, connector, scheduler.clone()).await;
+                }
+            });
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
@@ -149,7 +164,8 @@ fn main() {
                             if path.exists() {
                                 let _ = taps.opener().reveal_item_in_dir(&path);
                             } else if let Some(dir) = path.parent().filter(|d| d.is_dir()) {
-                                let _ = taps.opener().open_path(dir.to_string_lossy(), None::<&str>);
+                                let _ =
+                                    taps.opener().open_path(dir.to_string_lossy(), None::<&str>);
                             } else {
                                 windows::show_main(&taps);
                             }
@@ -201,17 +217,6 @@ fn main() {
             std::thread::spawn(move || integration::refresh_extension_copies(&h));
             handle_args(&handle, &std::env::args().collect::<Vec<_>>());
             core.arm_wake_timers();
-            // Fetch yt-dlp/deno (and ffmpeg if there is no system copy) in the background so the
-            // first "Download video" click doesn't wait for a tool download.
-            if settings.video.auto_update {
-                let c = core.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = c.ensure_tools().await {
-                        tracing::warn!("video tools not ready: {e:#}");
-                    }
-                    let _ = c.update_ytdlp().await;
-                });
-            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -247,7 +252,17 @@ fn main() {
             commands::bootstrap,
             commands::update_settings,
             commands::toggle_speed_limiter,
+            commands::host_profiles,
+            commands::forget_host_profile,
             commands::add_url,
+            commands::telegram_status,
+            commands::telegram_configure,
+            commands::telegram_request_code,
+            commands::telegram_sign_in_code,
+            commands::telegram_sign_in_password,
+            commands::telegram_download_message,
+            commands::telegram_sign_out,
+            commands::telegram_forget,
             commands::get_capture,
             commands::confirm_capture,
             commands::cancel_capture,
@@ -263,6 +278,7 @@ fn main() {
             commands::batch_from_pattern,
             commands::batch_from_text,
             commands::batch_from_file,
+            commands::batch_from_files,
             commands::get_batch,
             commands::confirm_batch,
             commands::cancel_batch,
@@ -271,11 +287,15 @@ fn main() {
             commands::probe_video,
             commands::confirm_video,
             commands::cancel_video,
+            commands::probe_gallery,
+            commands::confirm_gallery,
+            commands::refresh_gallery_item,
             commands::add_stream,
             commands::inspect_torrent,
             commands::read_torrent_file,
             commands::add_torrent,
             commands::open_file,
+            commands::media_preview_path,
             commands::open_external_url,
             commands::reveal_path,
             commands::start_items,
@@ -646,8 +666,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                         .strip_prefix("details-")
                         .or_else(|| label.strip_prefix("progress-"))
                     {
-                        let own: Vec<_> =
-                            list.iter().filter(|p| p.id == id).cloned().collect();
+                        let own: Vec<_> = list.iter().filter(|p| p.id == id).cloned().collect();
                         if !own.is_empty() {
                             let _ = window.emit("core", &CoreEvent::Progress(own));
                         }
@@ -762,8 +781,19 @@ fn side_effects(
             if in_model_queue(item) {
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
-            } else if settings.general.show_completion_dialog && any_focused(app) {
-                let _ = windows::open(app, "complete", Some(&item.id));
+            } else if settings.general.show_completion_dialog && main_focused {
+                // Keep the dialog inside xr11. A browser or another app must not lose focus when
+                // a background download finishes.
+                if let Err(e) = windows::open(app, "complete", Some(&item.id)) {
+                    tracing::error!("could not open the completion window: {e}");
+                    notify(
+                        "Download complete",
+                        &item.file_name,
+                        NotifyClick::Reveal(item.path()),
+                    );
+                }
+            } else if main_focused {
+                // The main window shows a compact toast with a Show in folder action.
             } else {
                 // Nobody looking at xr11 (or the dialog off): a notification that never
                 // disturbs the screen instead of a window over the browser or a game.
@@ -859,7 +889,11 @@ fn side_effects(
                         if items.len() > 3 {
                             names.push("…");
                         }
-                        notify("Added to the list", &names.join("\n"), NotifyClick::ShowMain);
+                        notify(
+                            "Added to the list",
+                            &names.join("\n"),
+                            NotifyClick::ShowMain,
+                        );
                     }
                     Ok(_) => {}
                     Err(e) => tracing::error!("could not add the copied links: {e:#}"),
@@ -910,7 +944,13 @@ fn side_effects(
         if active == 0 && *was_active == Some(true) {
             release_free_memory();
             tray::update(app, 0, 0, true);
-            let _ = app.emit("core", &CoreEvent::Aggregate { active: 0, speed: 0 });
+            let _ = app.emit(
+                "core",
+                &CoreEvent::Aggregate {
+                    active: 0,
+                    speed: 0,
+                },
+            );
             *was_active = Some(false);
         }
     }

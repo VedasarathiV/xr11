@@ -229,7 +229,9 @@ button.input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3p
 
 /* ---- toasts ----------------------------------------------------------------- */
 .toast-stack { position: fixed; inset-inline-end: 18px; bottom: 44px; z-index: var(--z-toast); display: grid; gap: 8px; justify-items: end; pointer-events: none; }
-.toast { pointer-events: auto; width: 340px; padding: 10px 8px 10px 12px; gap: 10px; align-items: flex-start; }
+.toast { pointer-events: auto; width: min(380px, calc(100vw - 28px)); padding: 11px 9px 11px 12px; gap: 10px; align-items: flex-start; border-radius: 13px; border-inline-start: 3px solid var(--accent); }
+.toast--success { border-inline-start-color: var(--success); }
+.toast--error { border-inline-start-color: var(--danger); }
 .toast__icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent); }
 .toast--success .toast__icon { background: rgb(var(--success-rgb) / 0.14); color: var(--success); }
 .toast--error .toast__icon { background: rgb(var(--danger-rgb) / 0.14); color: var(--danger); }

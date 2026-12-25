@@ -29,8 +29,8 @@ const rank = (m: MediaItem) => (m.kind === 'hls' || m.kind === 'dash' ? 0 : m.ki
 
 const option = (m: MediaItem, group: VideoOption['group']): VideoOption => ({ id: `s:${m.key}`, label: mediaLabel(m), detail: mediaDetail(m), group, stream: streamOf(m) });
 
-/** At most this many manifests are read for their qualities per menu, each for at most this long:
- *  the menu waits for them, and a slow or failing one keeps its single entry. */
+/** At most this many manifests are read for their qualities per menu, each for at most this long.
+ *  The menu hides a slow or unreadable stream until its protection can be checked. */
 const EXPAND_MAX = 4;
 const EXPAND_TIMEOUT_MS = 3000;
 const POPUP_PROTECTION_SCAN_MAX = 8;
@@ -48,8 +48,8 @@ function isDrmError(error: unknown): boolean {
 
 /**
  * A sniffed HLS/DASH manifest is one request, but it can declare several qualities, of which the
- * player fetches one. The app reads the manifest and the menu lists them all; ordinary probe
- * failures keep the single entry, while a confirmed DRM manifest is omitted.
+ * player fetches one. The app reads the manifest and the menu lists its variants; unreadable and
+ * DRM-protected manifests are omitted so an unverified stream is never offered as a download.
  */
 async function expandStream(m: MediaItem, group: VideoOption['group'], pageUrl: string, incognito: boolean): Promise<ExpandedStream> {
   const base = option(m, group);

@@ -11,12 +11,13 @@ export type Route =
   | { name: "capture"; id: string }
   | { name: "batch"; id: string }
   | { name: "video"; id: string }
+  | { name: "gallery"; id: string }
   | { name: "complete"; id: string }
   | { name: "details"; id: string }
   | { name: "progress"; id: string }
   | { name: "torrent"; source: string };
 
-const WITH_ID = ["capture", "batch", "video", "complete", "details", "progress"] as const;
+const WITH_ID = ["capture", "batch", "video", "gallery", "complete", "details", "progress"] as const;
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, "").replace(/^\/+/, "");

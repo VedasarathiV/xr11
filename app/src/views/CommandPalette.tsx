@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
-import { actions } from "../lib/actions";
+import { actions, patchSettings } from "../lib/actions";
 import { kbd } from "../lib/keys";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -115,7 +115,7 @@ export function CommandPalette() {
         run: () => {
           const root = document.documentElement;
           const next = root.dataset.theme === "dark" ? "light" : "dark";
-          void import("../lib/actions").then(({ patchSettings }) => patchSettings({ appearance: { theme: next } }));
+          void patchSettings({ appearance: { theme: next } });
         },
       },
       {
