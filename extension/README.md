@@ -70,6 +70,9 @@ of them can win, so disable them while using xr11.
   (`formatId: "best"`: the app picks the best format within the preferred quality). Elsewhere first *This video* — what the hovered element itself plays
   (`currentSrc`, `src`, `<source>` children, a `data-sources` quality list as on LinkedIn), best
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
+* **File-link button** — a small in-page xr11 action appears over direct PDF, archive, installer,
+  document and media links, including GitHub source ZIPs and release assets. It stays hidden on
+  ordinary navigation links and hands the selected URL to the local app.
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open xr11, Options. Follows the system theme.
 * **Context menus** — Download with xr11 (link/image/video/audio; a video that plays a `blob:`

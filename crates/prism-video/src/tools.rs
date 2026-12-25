@@ -717,6 +717,11 @@ fn make_executable(path: &Path) -> std::io::Result<()> {
 /// replaced but can be renamed, so fall back to moving the old file aside.
 pub(crate) fn atomic_replace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     make_executable(tmp)?;
+    replace_file(tmp, dest)
+}
+
+/// Atomically install a completed media file without changing its executable bits.
+pub(crate) fn replace_file(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     match std::fs::rename(tmp, dest) {
         Ok(()) => Ok(()),
         Err(e) if dest.exists() => {
@@ -725,7 +730,11 @@ pub(crate) fn atomic_replace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
                 TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
             ));
             std::fs::rename(dest, &old).map_err(|_| e)?;
-            std::fs::rename(tmp, dest)?;
+            if let Err(replace_err) = std::fs::rename(tmp, dest) {
+                // Keep the original download intact if installing the completed conversion fails.
+                let _ = std::fs::rename(&old, dest);
+                return Err(replace_err);
+            }
             let _ = std::fs::remove_file(&old);
             Ok(())
         }
@@ -1637,6 +1646,18 @@ mod tests {
         std::fs::write(&tmp, b"new").unwrap();
         atomic_replace(&tmp, &dest).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn replace_file_overwrites_without_changing_media_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().join("converted.mp4");
+        let dest = dir.path().join("download.mp4");
+        std::fs::write(&tmp, b"converted").unwrap();
+        std::fs::write(&dest, b"source").unwrap();
+        replace_file(&tmp, &dest).unwrap();
+        assert_eq!(std::fs::read(dest).unwrap(), b"converted");
         assert!(!tmp.exists());
     }
 

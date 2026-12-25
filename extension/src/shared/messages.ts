@@ -53,6 +53,8 @@ export type InternalMessage =
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
   | { kind: 'downloadMedia'; tabId: number; key: string }
+  | { kind: 'downloadLink'; url: string }
+  | { kind: 'downloadCurrentPage'; tabId: number }
   | { kind: 'collect'; tabId: number; mode: BatchKind; frameId?: number }
   | { kind: 'setPaused'; paused: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }

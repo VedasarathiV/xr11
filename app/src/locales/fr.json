@@ -1284,5 +1284,6 @@
   "Download attachment": "Télécharger la pièce jointe",
   "Download progress": "Progression du téléchargement",
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "L’accès à l’API Telegram nécessite un compte Telegram. Les codes de connexion et mots de passe de validation en deux étapes sont saisis uniquement dans xr11 et ne sont pas enregistrés.",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Lien de message Telegram — xr11 télécharge la pièce jointe avec votre compte Telegram connecté localement."
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Lien de message Telegram — xr11 télécharge la pièce jointe avec votre compte Telegram connecté localement.",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "Après le téléchargement, xr11 convertira la vidéo en MP4 H.264/AAC pour qu’elle s’ouvre dans davantage de lecteurs de bureau. La conversion demande plus de temps et d’espace disque."
 }

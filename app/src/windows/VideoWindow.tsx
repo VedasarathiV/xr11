@@ -198,13 +198,17 @@ export default function VideoWindow({ id }: { id: string }) {
   const audioPicked = audios.find((a) => a.id === audioId) ?? audios[0];
   const picked = format === "mp3" ? audioPicked : video.find((c) => c.id === choice) ?? video[0];
   const audioName = (audioPicked?.audioFormat ?? "mp3").toUpperCase();
+  const outputContainer = format === "mp3" ? container : picked?.container ?? container;
+  const outputContainerName = outputContainer === "webm" ? "WebM" : outputContainer.toUpperCase();
+  const needsCompatibilityTranscode = format === "mp4" && picked?.kind === "video" && picked.container === "mp4" &&
+    (picked.vcodec !== "H.264" || (picked.acodec != null && picked.acodec !== "AAC"));
   const subLangs = useMemo(() => (probe?.kind === "video" ? Object.keys(probe.subtitles ?? {}) : []), [probe]);
   const named = (probe?.kind === "video" ? probe.title : probe?.kind === "playlist" ? probe.title : null) ?? cap?.title;
   // The English fallback goes to the core; only the shown one is translated.
   const title = named ?? "Video";
   // A single video can be renamed (#94); the format decides the extension, as in the core.
   const stem = cap ? videoFileStem(settings?.video.fileTemplate ?? "", title, cap.pageUrl) : "";
-  const ext = format === "mp3" ? (picked?.audioFormat ?? "mp3") : container;
+  const ext = format === "mp3" ? (picked?.audioFormat ?? "mp3") : outputContainer;
   const fileName = typedName?.trim();
 
   // "Only a part": a single video of known length that isn't live.
@@ -240,7 +244,7 @@ export default function VideoWindow({ id }: { id: string }) {
         pageUrl: cap.pageUrl,
         choice: picked,
         options: {
-          container,
+          container: outputContainer,
           audioFormat: "mp3",
           embedSubtitles: subs,
           subLangs: langs.split(/[\s,]+/).filter(Boolean),
@@ -360,6 +364,12 @@ export default function VideoWindow({ id }: { id: string }) {
             {video.map((c) => (
               <ChoiceRow key={c.id} c={c} on={c.id === picked?.id} onPick={() => setChoice(c.id)} />
             ))}
+          </div>
+        )}
+        {needsCompatibilityTranscode && (
+          <div className="video-compat-note">
+            <Icon name="info" size={14} />
+            <span>{t("xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.")}</span>
           </div>
         )}
         {probe && !drmProtected && format === "mp3" && audioPicked && (
@@ -484,11 +494,11 @@ export default function VideoWindow({ id }: { id: string }) {
                 : section
                   ? format === "mp3"
                     ? t("Download {range} · {format}", { range: ltr(formatRange(section)), format: audioName })
-                    : t("Download {range} · {quality} {format}", { range: ltr(formatRange(section)), quality: quality(picked), format: containerName })
+                    : t("Download {range} · {quality} {format}", { range: ltr(formatRange(section)), quality: quality(picked), format: outputContainerName })
                   : format === "mp3"
                     ? t("Download {format}", { format: audioName })
                     : picked
-                      ? t("Download {quality} {format}", { quality: quality(picked), format: containerName })
+                      ? t("Download {quality} {format}", { quality: quality(picked), format: outputContainerName })
                       : t("Download")}
             </button>
           </>

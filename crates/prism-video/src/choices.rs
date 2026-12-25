@@ -319,9 +319,11 @@ pub fn compute_choices(info: &VideoInfo, container: Container) -> Vec<Choice> {
             video_rank(VideoCodec::from_codec(f.vcodec.as_deref()), container, hdr).unwrap_or(20)
         };
         let Some(best) = candidates.iter().copied().min_by(|a, b| {
-            fps_bucket(b)
-                .cmp(&fps_bucket(a))
-                .then(rank(a).cmp(&rank(b)))
+            // Compatibility outranks frame rate: a 30 fps H.264 stream should win the
+            // default MP4 picker over 60 fps VP9/AV1, which many system players cannot open.
+            rank(a)
+                .cmp(&rank(b))
+                .then(fps_bucket(b).cmp(&fps_bucket(a)))
                 // Prefer separate video + best audio over a pre-muxed (usually low-bitrate audio) file.
                 .then(
                     ((a.kind == FormatKind::Muxed) && has_audio_only)

@@ -32,6 +32,7 @@ fn job(dir: &Path) -> YtDlpJob {
         context: Default::default(),
         reason: "test".into(),
         section: None,
+        transcode_mp4_for_compatibility: false,
     }
 }
 

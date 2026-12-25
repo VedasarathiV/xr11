@@ -557,9 +557,48 @@ impl VideoService {
         let cookie_file = probe::write_cookie_file(&job.url, &job.context)?;
         let args = self.command_line_with(job, cookie_file.as_ref().map(|f| f.0.as_path()), opts);
         let part = job.section.map(|s| s.length());
-        let res = probe::run_job(&ytdlp, args, part, progress, cancel).await;
+        let res = probe::run_job(&ytdlp, args, part, progress.clone(), cancel.clone()).await;
         drop(cookie_file);
-        res
+        let path = res?;
+        if !job.transcode_mp4_for_compatibility {
+            return Ok(path);
+        }
+
+        let info = self.media_inspect(&path).await?;
+        let progress_path = path.to_string_lossy().into_owned();
+        let tx = progress.clone();
+        let converted = self
+            .media_convert(
+                &info,
+                media::Target::Mp4,
+                media::Quality::High,
+                &path,
+                &|p| {
+                    let _ = tx.send(YtProgress {
+                        stage: Stage::Converting,
+                        filename: Some(progress_path.clone()),
+                        percent: p.fraction.map(|v| v.clamp(0.0, 1.0) * 100.0),
+                        status: Some("processing".into()),
+                        ..Default::default()
+                    });
+                },
+                &cancel,
+            )
+            .await
+            .map_err(|e| {
+                VideoError::Other(format!(
+                    "The download finished, but xr11 could not convert it to a widely compatible H.264/AAC MP4: {e}"
+                ))
+            })?;
+        if converted != path {
+            tools::replace_file(&converted, &path).map_err(|e| {
+                VideoError::Other(format!(
+                    "The compatible MP4 was created at {} but could not replace the original file: {e}",
+                    converted.display()
+                ))
+            })?;
+        }
+        Ok(path)
     }
 
     // ------------------------------------------------------------------ media tools

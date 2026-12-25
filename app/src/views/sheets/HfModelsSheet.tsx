@@ -252,12 +252,14 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
       <div className="hf-workspace">
         <aside className="hf-catalog">
           <div className="hf-catalog__head">{search ? t("Search results") : t("Trending on Hugging Face")}</div>
-          {hits.map((hit) => <button type="button" key={hit.id} className={`hf-hit${repo?.id === hit.id ? " on" : ""}`} onClick={() => void openRepo(hit.id)}>
-            <Icon name={hit.gguf ? "file-code" : "model"} size={16} />
-            <span className="hf-hit__name">{hit.id}<small>{hit.pipelineTag ?? t("AI model")}{hit.gated ? ` · ${t("Gated")}` : ""}</small></span>
-            <span className="hf-hit__stats">{count(hit.downloads)}<small>{t("downloads")}</small></span>
-          </button>)}
-          {!hits.length && !searching && <p className="t-small">{t("No models found. Try another search.")}</p>}
+          <div className="hf-hit-list">
+            {hits.map((hit) => <button type="button" key={hit.id} className={`hf-hit${repo?.id === hit.id ? " on" : ""}`} onClick={() => void openRepo(hit.id)}>
+              <Icon name={hit.gguf ? "file-code" : "model"} size={16} />
+              <span className="hf-hit__name">{hit.id}<small>{hit.pipelineTag ?? t("AI model")}{hit.gated ? ` · ${t("Gated")}` : ""}</small></span>
+              <span className="hf-hit__stats">{count(hit.downloads)}<small>{t("downloads")}</small></span>
+            </button>)}
+            {!hits.length && !searching && <p className="t-small">{t("No models found. Try another search.")}</p>}
+          </div>
         </aside>
         <section className="hf-detail">
           {!repo ? <div className="hf-empty"><span className="hf-empty__icon"><Icon name="model" size={24} /></span><b>{t("Choose a model to inspect its files")}</b><p>{t("xr11 supports Hugging Face LLM repositories, including GGUF and safetensors weights. Downloads are saved locally; xr11 does not run the model.")}</p></div> : <>

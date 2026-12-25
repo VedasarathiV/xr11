@@ -1,4 +1,4 @@
-/** Styles for the in-page video button (inside a shadow root). Dark liquid glass. */
+/** Styles for in-page xr11 download buttons (inside a shadow root). */
 export const VIDEO_BUTTON_CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
@@ -24,8 +24,8 @@ export const VIDEO_BUTTON_CSS = `
 .pill {
   display: inline-flex; align-items: center; gap: 7px;
   height: 36px; padding: 0 12px 0 10px; border-radius: 999px;
-  border-color: rgba(255,173,61,.34);
-  background: linear-gradient(180deg, rgba(51,42,31,.88), rgba(20,21,26,.92));
+  border-color: rgba(91,154,255,.42);
+  background: linear-gradient(180deg, rgba(35,51,77,.96), rgba(20,29,46,.97));
   cursor: grab; color: inherit; font: inherit; letter-spacing: .01em;
   outline: none; user-select: none; white-space: nowrap; touch-action: none;
   transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, transform .12s ease;
@@ -34,19 +34,19 @@ export const VIDEO_BUTTON_CSS = `
 .wrap.dragging { transition: none; }
 .wrap.dragging .pill { cursor: grabbing; }
 .pill:hover, .pill[aria-expanded="true"] {
-  border-color: rgba(255,183,88,.6);
-  background: linear-gradient(180deg, rgba(70,52,29,.92), rgba(27,24,22,.96));
-  box-shadow: 0 12px 34px rgba(0,0,0,.42), 0 0 0 3px rgba(255,173,61,.2), 0 1px 0 rgba(255,255,255,.28) inset;
+  border-color: rgba(123,177,255,.82);
+  background: linear-gradient(180deg, rgba(47,76,119,.98), rgba(24,41,67,.98));
+  box-shadow: 0 12px 34px rgba(0,0,0,.42), 0 0 0 3px rgba(82,145,255,.24), 0 1px 0 rgba(255,255,255,.28) inset;
 }
-.pill:focus-visible { box-shadow: 0 0 0 3px rgba(255,173,61,.72); }
+.pill:focus-visible { box-shadow: 0 0 0 3px rgba(112,169,255,.9); }
 .pill .label { font-weight: 600; }
-.pill .chev { color: #ffb454; }
+.pill .chev { color: #9bc5ff; }
 .pill:disabled { opacity: .94; cursor: progress; }
 .pill .chev { opacity: .7; display: inline-flex; transition: transform .15s ease; }
 .pill[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .pill.done { border-color: rgba(79,224,163,.55); }
 .pill.err { border-color: rgba(255,107,139,.6); }
-.xr11-mark { display: block; filter: drop-shadow(0 0 6px rgba(255,173,61,.3)); }
+.xr11-mark { display: block; filter: drop-shadow(0 0 6px rgba(91,154,255,.32)); }
 .menu {
   position: absolute; right: 0; top: 38px;
   width: 300px; max-height: 340px; overflow: auto;
@@ -67,15 +67,15 @@ export const VIDEO_BUTTON_CSS = `
   color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .item:hover, .item:focus-visible { background: rgba(255,255,255,.09); outline: none; }
-.item .ic { flex: none; display: inline-flex; color: #ffb454; }
+.item .ic { flex: none; display: inline-flex; color: #93bdff; }
 .item .tx { flex: 1; min-width: 0; }
 .item .l { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .d { display: block; margin-top: 2px; font-size: 11px; color: rgba(243,245,251,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .go { opacity: .62; color: #ffcf8c; display: inline-flex; transition: opacity .12s, transform .12s; }
+.item .go { opacity: .62; color: #bdd7ff; display: inline-flex; transition: opacity .12s, transform .12s; }
 .item:hover .go, .item:focus-visible .go { opacity: 1; transform: translateX(-1px); }
-.note { margin: 4px; padding: 8px 10px; border-radius: 9px; font-size: 11.5px; line-height: 1.4; color: #ffd9a8; background: rgba(255,170,60,.10); border: 1px solid rgba(255,170,60,.18); }
+.note { margin: 4px; padding: 8px 10px; border-radius: 9px; font-size: 11.5px; line-height: 1.4; color: #c8dcff; background: rgba(75,135,230,.14); border: 1px solid rgba(111,166,255,.24); }
 .empty, .loading { padding: 14px 10px; color: rgba(243,245,251,.65); display: flex; align-items: center; gap: 10px; }
-.spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); border-top-color: #ffb454; animation: r .7s linear infinite; }
+.spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); border-top-color: #9bc5ff; animation: r .7s linear infinite; }
 @keyframes r { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .wrap, .menu.open { transition: none; animation: none; } }
 `;

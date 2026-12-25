@@ -2,6 +2,7 @@
 import { api } from '../shared/api';
 import { STATE_KEY, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
+import { FileDownloadButton } from './file-button';
 import { VideoButton } from './video-button';
 
 declare global {
@@ -14,6 +15,7 @@ if (!window.__prismContentLoaded) {
   window.__prismContentLoaded = true;
   initBypass();
   const button = new VideoButton();
+  new FileDownloadButton();
 
   const apply = (raw: unknown) => {
     const st = normalizeState(raw);

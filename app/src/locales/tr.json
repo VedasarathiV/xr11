@@ -1261,5 +1261,6 @@
   "Download attachment": "Eki indir",
   "Download progress": "İndirme ilerlemesi",
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "Telegram API erişimi için bir Telegram hesabı gerekir. Giriş kodları ve iki adımlı doğrulama parolaları yalnızca xr11 içinde girilir ve kaydedilmez.",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram mesaj bağlantısı — xr11 eki, cihazınızda oturum açmış Telegram hesabını kullanarak indirir."
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Telegram mesaj bağlantısı — xr11 eki, cihazınızda oturum açmış Telegram hesabını kullanarak indirir.",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "xr11, indirme tamamlandıktan sonra videoyu daha fazla masaüstü oynatıcıda açılabilmesi için H.264/AAC MP4 biçimine dönüştürür. Dönüştürme ek süre ve disk alanı kullanır."
 }

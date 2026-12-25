@@ -111,12 +111,13 @@
 .hf-catalog, .hf-detail { min-width: 0; min-height: 0; overflow: hidden; border-radius: 12px; background: var(--control-bg); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 .hf-catalog { display: flex; flex-direction: column; }
 .hf-catalog__head { flex: none; padding: 10px 12px 7px; color: var(--text-tertiary); font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.hf-hit-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .hf-catalog .hf-hit { flex: none; height: auto; min-height: 50px; grid-template-columns: 18px minmax(0, 1fr) auto; padding: 6px 10px; }
 .hf-hit.on { background: rgb(var(--accent-rgb) / .1); }
 .hf-hit__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .hf-hit__name small, .hf-hit__stats small { display: block; margin-top: 2px; color: var(--text-tertiary); font-size: 10px; font-weight: 400; }
 .hf-hit__stats { color: var(--text-secondary); font-size: 10px; text-align: end; }
-.hf-catalog > .t-small { padding: 0 12px; }
+.hf-hit-list > .t-small { padding: 0 12px; }
 .hf-detail { display: flex; flex-direction: column; gap: 9px; padding: 12px; }
 .hf-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
 .hf-empty__icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 4px; border-radius: 14px; color: var(--accent); background: rgb(var(--accent-rgb) / .12); }

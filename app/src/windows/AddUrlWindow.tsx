@@ -157,7 +157,7 @@ export default function AddUrlWindow() {
         )}
         <button type="button" className="btn btn--primary btn--download" disabled={!valid || privateTelegram || busy} onClick={submit}>
           <Icon name={busy ? "clock" : "download"} size={15} />
-          {busy ? telegramMessage ? t("Downloading…") : t("Checking…") : telegramMessage ? t("Download attachment") : torrent ? t("Choose files") : gallery ? t("Images") : video ? t("Download video") : t("Continue")}
+          {busy ? telegramMessage ? t("Downloading…") : t("Checking…") : telegramMessage ? t("Download attachment") : torrent ? t("Choose files") : gallery ? t("Images") : video ? t("Download video") : t("Download file")}
         </button>
       </footer>
     </WindowFrame>

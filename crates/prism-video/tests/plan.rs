@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use common::video;
 use prism_video::plan::{
-    accelerated_blocker, cookie_header_from_ytdlp, format_selector, lang_matches, plan, plan_ytdlp,
-    select_subtitles,
+    accelerated_blocker, cookie_header_from_ytdlp, format_selector, lang_matches,
+    needs_compatible_mp4, plan, plan_ytdlp, select_subtitles,
 };
 use prism_video::probe::{ToolPaths, context_args, global_args, netscape_cookies, probe_args};
 use prism_video::template::{render_template, sanitize_component};
@@ -83,6 +83,21 @@ fn accelerated_plan_for_progressive_youtube_formats() {
         Some("https://www.youtube.com/watch?v=aqz-KE-bpKQ")
     );
     assert!(post.delete_inputs);
+}
+
+#[test]
+fn non_h264_mp4_is_transcoded_for_player_compatibility() {
+    let v = video("youtube_bbb.json");
+    let h264 = choice(&v, "v1080p60");
+    assert!(!needs_compatible_mp4(&v, h264));
+
+    let av1 = choice(&v, "v2160p60");
+    assert!(needs_compatible_mp4(&v, av1));
+    let Plan::YtDlp(job) = plan(&v, av1, &opts(), &RequestContext::default(), None, true, 8) else {
+        panic!("incompatible MP4 must go through the conversion path")
+    };
+    assert!(job.transcode_mp4_for_compatibility);
+    assert!(job.reason.contains("compatibility"));
 }
 
 #[test]

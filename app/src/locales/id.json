@@ -1238,5 +1238,6 @@
   "Download attachment": "Unduh lampiran",
   "Download progress": "Progres unduhan",
   "Telegram API access requires a Telegram account. Login codes and two-step verification passwords are entered only in xr11 and are not saved.": "Akses API Telegram memerlukan akun Telegram. Kode masuk dan kata sandi verifikasi dua langkah hanya dimasukkan di xr11 dan tidak disimpan.",
-  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Tautan pesan Telegram — xr11 mengunduh lampiran menggunakan akun Telegram lokal Anda yang masuk."
+  "Telegram message link — xr11 downloads its attachment using your signed-in local Telegram account.": "Tautan pesan Telegram — xr11 mengunduh lampiran menggunakan akun Telegram lokal Anda yang masuk.",
+  "xr11 will convert this stream to H.264/AAC MP4 after download so it opens in more desktop players. Conversion uses extra time and disk space.": "Setelah diunduh, xr11 akan mengonversi video ke MP4 H.264/AAC agar dapat dibuka di lebih banyak pemutar desktop. Konversi memerlukan waktu dan ruang disk tambahan."
 }
