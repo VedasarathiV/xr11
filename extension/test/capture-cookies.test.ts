@@ -16,8 +16,8 @@ const { cookieHeaderFor } = await import('../src/background/context');
 
 const url = 'https://bank.example/statement.pdf';
 
-// Reported privately by @pepopepopepo: a page on another site could start a download that Prism
-// then fetched with the target's SameSite=Strict cookies, which the browser had withheld.
+// A page on another site could start a download that the extension then fetched with the target's
+// SameSite=Strict cookies, which the browser had withheld.
 describe('cookies for a captured download', () => {
   it('adds no SameSite=Strict cookie the browser withheld from a cross-site request', async () => {
     // Another site started the download, so the browser sent only the Lax cookie.

@@ -1281,6 +1281,7 @@ function About() {
       <BrandTile size={72} />
       <h2>xr11</h2>
       <p className="text-secondary">{t("Version {version}", { version })}</p>
+      <p className="t-small text-secondary">{t("Maintained by Veda Sarathi V")}</p>
       <div className="inline" style={{ justifyContent: "center" }}>
         <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
           <Icon name="refresh-url" size={15} /> {t("Check for updates")}

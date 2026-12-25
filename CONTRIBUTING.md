@@ -34,7 +34,6 @@ npm run dev                       # UI only, in a normal browser, with a demo ba
 | `crates/prism-testserver` | Configurable local HTTP server for tests and benchmarks |
 | `app/` | React UI (`src/`) and the Tauri shell (`src-tauri/`) |
 | `extension/` | Browser extension (Chromium + Firefox builds) |
-| `site/` | Archived static website source; not deployed by this repository |
 
 Architecture overview: [ARCHITECTURE.md](ARCHITECTURE.md) · Design system:
 [docs/design-system.md](docs/design-system.md).
