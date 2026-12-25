@@ -478,9 +478,46 @@ try {
     assert.deepEqual(msg.streams, []);
     assert.equal(msg.title, 'Mock video');
     assert.match(msg.cookies, /session=abc123/);
+    // A video-shaped player on a listing page is not an actionable download target. The pill
+    // must stay hidden while xr11 resolves the page, and remain hidden after `not_a_video_page`.
+    const listing = await context.newPage();
+    try {
+      await listing.goto(`${site.origin}/listing`);
+      await listing.locator('#good').scrollIntoViewIfNeeded();
+      const goodBox = await listing.locator('#good').boundingBox();
+      await listing.mouse.move(goodBox.x + 100, goodBox.y + 100);
+      await listing.mouse.move(goodBox.x + 120, goodBox.y + 110);
+      const pill = listing.locator('[data-prism-video-button] .pill');
+      await pill.waitFor({ state: 'visible', timeout: 3000 });
+      await mock.waitFor((m) => m.type === 'probeVideo' && m.pageUrl.endsWith('/alice/status/111'), 3000);
+      await listing.locator('#vid').scrollIntoViewIfNeeded();
+      const listingBox = await listing.locator('#vid').boundingBox();
+      const visibleBeforeMove = await listing.evaluate(() => {
+        const host = document.querySelector('[data-prism-video-button]');
+        return !!host?.shadowRoot?.querySelector('.wrap.show');
+      });
+      assert.equal(visibleBeforeMove, true, 'valid post video should show its download pill');
+      await listing.mouse.move(listingBox.x + 100, listingBox.y + 100);
+      await listing.mouse.move(listingBox.x + 120, listingBox.y + 110);
+      await sleep(520);
+      const shownWhileChecking = await listing.evaluate(() => {
+        const host = document.querySelector('[data-prism-video-button]');
+        return !!host?.shadowRoot?.querySelector('.wrap.show');
+      });
+      assert.equal(shownWhileChecking, false, 'listing page showed a Download/Checking pill before the probe finished');
+      await mock.waitFor((m) => m.type === 'probeVideo' && m.pageUrl.endsWith('/listing'), 3000);
+      await sleep(800);
+      const shownAfterProbe = await listing.evaluate(() => {
+        const host = document.querySelector('[data-prism-video-button]');
+        return !!host?.shadowRoot?.querySelector('.wrap.show');
+      });
+      assert.equal(shownAfterProbe, false, 'listing page showed a download pill despite not_a_video_page');
+    } finally {
+      await listing.close();
+    }
     // back to app-managed settings
     await sw.evaluate(() => globalThis.__prism.hello(true, true));
-    return `menu: ${labels.join(' | ')}`;
+    return `menu: ${labels.join(' | ')} · listing page button stayed hidden during and after probe`;
   });
 
   await step('(2c) on a video-site timeline the app reads the hovered post, not the timeline page', async () => {

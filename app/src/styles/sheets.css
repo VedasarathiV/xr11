@@ -336,7 +336,8 @@
 .cbanner__icon { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--accent-contrast); background: var(--gradient-accent); }
 .cbanner__txt { flex: 1; min-width: 0; }
 .cbanner__txt b { color: var(--text-primary); }
-.bstep__full { grid-column: 2 / -1; margin-top: 0 !important; }
+.bstep__full { grid-column: 2 / -1; min-width: 0; margin-top: 0 !important; }
+.bstep__d.bstep__full { overflow-wrap: anywhere; }
 .banner-stack { display: grid; min-width: 0; }
 .link-btn { display: inline; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .ubanner__bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--track-bg); overflow: hidden; }

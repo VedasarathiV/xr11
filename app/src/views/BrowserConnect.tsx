@@ -266,7 +266,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
                     <Icon name="folder-open" size={14} /> {t("Show")}
                   </button>
                 </div>
-                <div className="bstep__d">{t("The path below is the correct Chromium extension folder. It contains manifest.json; the project's top-level extension folder does not.")}</div>
+                <div className="bstep__d bstep__full">{t("The path below is the correct Chromium extension folder. It contains manifest.json; the project's top-level extension folder does not.")}</div>
               </li>
             </ol>
           </>
