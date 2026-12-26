@@ -125,10 +125,13 @@ export function decideCapture(c: CaptureCandidate, s: CaptureSettings, ctx: Capt
   const ext = fileExtension(c.filename) || fileExtension(c.finalUrl) || fileExtension(c.url);
   const byExt = matchesExtension(ext, s.extensions);
   const byMime = matchesMime(c.mime, s.mimeTypes);
-  if (!byExt && !byMime) return no(`type not in capture list (${ext || '-'} / ${c.mime || '-'})`);
   if (s.minSize > 0 && c.fileSize !== undefined && c.fileSize > 0 && c.fileSize < s.minSize) {
     return no(`smaller than ${s.minSize} bytes`);
   }
+  if (!s.captureAllDownloads && !byExt && !byMime) {
+    return no(`type not in capture list (${ext || '-'} / ${c.mime || '-'})`);
+  }
+  if (!byExt && !byMime) return { capture: true, reason: 'browser download (all file types)' };
   return { capture: true, reason: byExt ? `extension ${ext}` : `mime ${c.mime}` };
 }
 

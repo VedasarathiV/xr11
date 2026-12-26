@@ -655,12 +655,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
         // Settings change rarely: read them once, refresh on SettingsChanged instead of
         // cloning the whole document for every 4 Hz progress event.
         let mut settings = core.settings();
-        // Ids an auto-opened progress window already covers for their current active run.
-        // Lives here (not in the frontend) because every open window would otherwise react
-        // to the same event independently and race to open duplicate windows.
-        let mut opened_progress = std::collections::HashSet::<String>::new();
-        // One start alert per active run; pause/retry clears the id so a later resume can alert.
-        let mut notified_active = std::collections::HashSet::<String>::new();
+        let mut download_windows = DownloadWindowState::default();
         loop {
             let event = match rx.recv().await {
                 Ok(e) => e,
@@ -680,8 +675,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &settings,
                 &mut was_active,
                 &mut last_tooltip,
-                &mut opened_progress,
-                &mut notified_active,
+                &mut download_windows,
             );
             if matches!(event, CoreEvent::SettingsChanged(_)) {
                 settings = core.settings();
@@ -728,6 +722,14 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
             let _ = app.emit("core", &event);
         }
     });
+}
+
+#[derive(Default)]
+struct DownloadWindowState {
+    /// Ids an auto-opened progress window already covers for their current active run.
+    opened_progress: std::collections::HashSet<String>,
+    /// One start alert per active run; pause/retry clears the id so a later resume can alert.
+    notified_active: std::collections::HashSet<String>,
 }
 
 /// A file of a Hugging Face model downloading in its queue (no window per file).
@@ -787,8 +789,9 @@ fn maybe_notify_download_started<F>(
     }
 
     let show_details = settings.general.show_progress_window;
-    if !any_focused(app)
-        && !show_details
+    // The mini monitor is a global always-on-top window; show it for downloads started from any
+    // browser window even when the main xr11 window currently has focus.
+    if !show_details
         && settings.general.show_mini_on_download
         && let Err(e) = windows::open(app, "mini", None)
     {
@@ -813,8 +816,7 @@ fn side_effects(
     settings: &Settings,
     was_active: &mut Option<bool>,
     last_tooltip: &mut std::time::Instant,
-    opened_progress: &mut std::collections::HashSet<String>,
-    notified_active: &mut std::collections::HashSet<String>,
+    download_windows: &mut DownloadWindowState,
 ) {
     let notify = |title: &str, body: &str, action: NotifyClick| {
         if settings.general.notifications {
@@ -860,13 +862,30 @@ fn side_effects(
     match event {
         CoreEvent::ItemsAdded(items) => {
             for item in items {
-                maybe_open_progress_window(app, settings, opened_progress, item);
-                maybe_notify_download_started(app, settings, notified_active, item, &notify_bg);
+                maybe_open_progress_window(
+                    app,
+                    settings,
+                    &mut download_windows.opened_progress,
+                    item,
+                );
+                maybe_notify_download_started(
+                    app,
+                    settings,
+                    &mut download_windows.notified_active,
+                    item,
+                    &notify_bg,
+                );
             }
         }
         CoreEvent::ItemUpdated(item) => {
-            maybe_open_progress_window(app, settings, opened_progress, item);
-            maybe_notify_download_started(app, settings, notified_active, item, &notify_bg);
+            maybe_open_progress_window(app, settings, &mut download_windows.opened_progress, item);
+            maybe_notify_download_started(
+                app,
+                settings,
+                &mut download_windows.notified_active,
+                item,
+                &notify_bg,
+            );
         }
         CoreEvent::CaptureRequested(info) => {
             if let Err(e) = windows::open(app, "capture", Some(&info.id)) {
@@ -889,7 +908,7 @@ fn side_effects(
             }
         }
         CoreEvent::Completed(item) => {
-            notified_active.remove(&item.id);
+            download_windows.notified_active.remove(&item.id);
             if in_model_queue(item) {
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
@@ -918,7 +937,7 @@ fn side_effects(
             }
         }
         CoreEvent::Failed(item) => {
-            notified_active.remove(&item.id);
+            download_windows.notified_active.remove(&item.id);
             notify_bg(
                 "Download failed",
                 &format!(

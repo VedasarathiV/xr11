@@ -82,8 +82,13 @@ describe('decideCapture', () => {
     expect(decideCapture({ url: 'https://x.com/get?id=1', mime: 'video/mp4' }, S, ctx).capture).toBe(true);
     expect(decideCapture({ url: 'https://x.com/get?id=1', filename: 'a.r01' }, S, ctx).capture).toBe(true);
   });
-  it('leaves other types, blob/data URLs and POSTs to the browser', () => {
-    expect(decideCapture({ url: 'https://x.com/a.html', mime: 'text/html' }, S, ctx).capture).toBe(false);
+  it('captures unfamiliar file types by default, with a selective mode available', () => {
+    const unknown = { url: 'https://x.com/export?id=42', filename: 'report', mime: 'text/csv' };
+    expect(decideCapture(unknown, S, ctx).capture).toBe(true);
+    expect(decideCapture(unknown, { ...S, captureAllDownloads: false }, ctx).capture).toBe(false);
+    expect(decideCapture({ url: 'https://x.com/a.html', mime: 'text/html' }, S, ctx).capture).toBe(true);
+  });
+  it('leaves blob/data URLs and POSTs to the browser', () => {
     expect(decideCapture({ ...base, url: 'blob:https://x.com/123' }, S, ctx).capture).toBe(false);
     expect(decideCapture({ ...base, url: 'data:application/zip;base64,AAAA' }, S, ctx).capture).toBe(false);
     expect(decideCapture({ ...base, method: 'POST' }, S, ctx).reason).toMatch(/POST/);

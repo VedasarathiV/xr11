@@ -19,6 +19,8 @@ export type BypassKey = 'alt' | 'shift' | 'ctrl' | 'meta' | 'none';
 export interface CaptureSettings {
   /** Master switch for automatic download capture. */
   captureEnabled: boolean;
+  /** Take over every browser-started HTTP(S)/FTP download, including unfamiliar file types. */
+  captureAllDownloads: boolean;
   /** File extensions without the dot, upper-case; `*` and `?` wildcards allowed (e.g. `R0*`). */
   extensions: string[];
   /** MIME types; entries ending with `/`, `-` or `*` are prefixes (e.g. `video/`, `application/x-`). */
