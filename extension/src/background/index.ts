@@ -8,7 +8,7 @@ import type { ActionResult, InternalMessage, PopupState } from '../shared/messag
 import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { isHandoffUrl } from '../shared/rules';
-import { isLikelyDownloadLink } from '../shared/file-links';
+import { pageDownloadAction } from '../shared/file-links';
 import { normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
@@ -120,13 +120,14 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'downloadLink': {
       const tab = sender.tab;
       if (!isHandoffUrl(msg.url)) return { ok: false, error: 'Only web links can be sent to xr11' } satisfies ActionResult;
-      await sendSingleLink(msg.url, tab?.url, tab, 'popup');
+      await sendSingleLink(msg.url, tab?.url, tab, 'popup', msg.filename);
       return { ok: true } satisfies ActionResult;
     }
     case 'downloadCurrentPage': {
       const tab = await tabInfo(msg.tabId);
-      if (!tab?.url || !isLikelyDownloadLink(tab.url)) return { ok: false, error: 'This page does not look like a direct file link' } satisfies ActionResult;
-      await sendSingleLink(tab.url, undefined, tab, 'popup');
+      const action = tab?.url ? pageDownloadAction(tab.url) : null;
+      if (!tab?.url || !action) return { ok: false, error: 'This page does not have a supported download' } satisfies ActionResult;
+      await sendSingleLink(action.url, tab.url, tab, 'popup', action.filename);
       return { ok: true } satisfies ActionResult;
     }
     case 'collect': {

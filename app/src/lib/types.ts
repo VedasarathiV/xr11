@@ -188,6 +188,7 @@ export interface Settings {
     closeToTray: boolean;
     showCaptureDialog: boolean;
     showProgressWindow: boolean;
+    showMiniOnDownload: boolean;
     showCompletionDialog: boolean;
     notifications: boolean;
     confirmDelete: boolean;
@@ -359,6 +360,16 @@ export interface HfHit {
 export interface HfPresent {
   onDisk: string[];
   listed: string[];
+}
+export interface OllamaStatus {
+  available: boolean;
+  models: string[];
+}
+export interface OllamaProgress {
+  model: string;
+  status: string;
+  completed: number | null;
+  total: number | null;
 }
 
 export type CaptureSource = "manual" | "browser" | "clipboard" | "batch" | "grabber";

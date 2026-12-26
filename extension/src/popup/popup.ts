@@ -3,8 +3,8 @@ import { icons, xr11Mark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import type { ActionResult, ConnectionInfo, MediaProtectionResult, PopupState, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
-import { filenameFromUrl, siteMatches } from '../shared/rules';
-import { isLikelyDownloadLink } from '../shared/file-links';
+import { siteMatches } from '../shared/rules';
+import { pageDownloadAction } from '../shared/file-links';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -109,6 +109,22 @@ function videoSection(): string {
     </section>`;
 }
 
+function pageDownloadSection(): string {
+  if (!state?.tabUrl) return '';
+  const action = pageDownloadAction(state.tabUrl);
+  if (!action) return '';
+  const isRepository = action.label === 'Download repository';
+  const detail = isRepository ? `GitHub source archive · ${action.filename}` : `File · ${action.filename}`;
+  return `<section class="section glass page-download" aria-label="Available download">
+      <h2>Available on this page</h2>
+      <div class="media">
+        <span class="kind">${icons.download(16)}</span>
+        <span class="tx"><span class="name">${esc(action.label)}</span><span class="meta">${esc(detail)}</span></span>
+        <button class="btn primary" data-act="currentPage">${icons.download(14)}Download</button>
+      </div>
+    </section>`;
+}
+
 function render(): void {
   if (!state) return;
   const { connection, media, state: st } = state;
@@ -120,7 +136,7 @@ function render(): void {
       ${chip(connection)}
     </header>
     ${alertCard(connection)}
-    ${state.tabUrl && isLikelyDownloadLink(state.tabUrl) ? `<section class="section glass"><h2>Current file</h2><div class="media"><span class="kind">${icons.download(16)}</span><span class="tx"><span class="name">${esc(filenameFromUrl(state.tabUrl) || 'Download this file')}</span><span class="meta">Send this direct link to xr11</span></span><button class="btn" data-act="currentPage">Download</button></div></section>` : ''}
+    ${pageDownloadSection()}
     <section class="row glass">
       <div class="tx"><b>Capture downloads</b><span>${
         !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in xr11'

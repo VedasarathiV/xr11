@@ -239,6 +239,99 @@ try {
     return 'direct ZIP hand-off; no browser download started';
   });
 
+  await step('(1a.1) GitHub repository pages expose a source ZIP action', async () => {
+    const github = await context.newPage();
+    await github.route('**://github.com/owner/repo*', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Repository</title><main>Repository</main>' }));
+    await github.goto('https://github.com/owner/repo');
+    await until(() => github.locator('[data-xr11-file-button]').count(), 3000, 'xr11 page action host');
+    const since = Date.now();
+    const viewport = github.viewportSize();
+    await github.mouse.click(viewport.width - 110, 90);
+    const { msg } = await mock.waitFor((m) => m.type === 'download' && m.source === 'popup' && m.url.includes('/repos/owner/repo/zipball'), 3000, { since });
+    assert.equal(msg.url, 'https://api.github.com/repos/owner/repo/zipball');
+    assert.equal(msg.filename, 'repo.zip');
+    const githubTabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://github.com/owner/repo*' }))[0]?.id);
+    assert.ok(githubTabId, 'GitHub tab id must be available to the popup');
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${githubTabId}`);
+    await popup.locator('.page-download .name').waitFor({ timeout: 3000 });
+    assert.equal(await popup.locator('.page-download .name').textContent(), 'Download repository');
+    const popupSince = Date.now();
+    await popup.click('.page-download [data-act="currentPage"]');
+    const { msg: popupMsg } = await mock.waitFor((m) => m.type === 'download' && m.source === 'popup' && m.url.includes('/repos/owner/repo/zipball'), 3000, { since: popupSince });
+    assert.equal(popupMsg.url, 'https://api.github.com/repos/owner/repo/zipball');
+    assert.equal(popupMsg.filename, 'repo.zip');
+    await popup.close();
+    await github.goto('https://github.com/owner/repo/issues/42');
+    await until(() => github.locator('[data-xr11-file-button]').count(), 3000, 'GitHub issue page action host');
+    assert.notEqual(await github.locator('[data-xr11-file-button]').getAttribute('data-xr11-visible'), 'true', 'issue pages should not show a repository ZIP button');
+    await github.close();
+    return 'repo page action resolved to GitHub ZIP-ball endpoint';
+  });
+
+  await step('(1a.2) extensionless download attributes still offer xr11 hand-off', async () => {
+    await page.evaluate((origin) => {
+      const anchor = document.createElement('a');
+      anchor.id = 'extensionless-download';
+      anchor.href = `${origin}/files/export?id=42`;
+      anchor.download = 'export.bin';
+      anchor.textContent = 'Export data';
+      document.body.append(anchor);
+    }, site.origin);
+    await page.locator('#extensionless-download').scrollIntoViewIfNeeded();
+    const box = await page.locator('#extensionless-download').boundingBox();
+    assert.ok(box);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await sleep(80);
+    const since = Date.now();
+    const viewport = page.viewportSize();
+    const width = Math.min(184, viewport.width - 16);
+    const left = Math.max(8, Math.min(viewport.width - width - 8, box.x + box.width - width));
+    const top = box.y + box.height + 8 <= viewport.height - 42 ? box.y + box.height + 8 : Math.max(8, box.y - 42);
+    await page.mouse.click(left + 82, top + 17);
+    const { msg } = await mock.waitFor((m) => m.type === 'download' && m.url.includes('export?id=42'), 3000, { since });
+    assert.equal(msg.filename, 'export.bin');
+    return 'the explicit download attribute provided the filename';
+  });
+
+  await step('(1a.3) large Pinterest-style images expose a direct download action', async () => {
+    const imageUrl = 'https://i.pinimg.com/originals/12/34/56/1234567890abcdef.jpg';
+    await page.route(imageUrl, (route) => route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#c89b62"/></svg>',
+    }));
+    await page.evaluate(() => {
+      const image = document.createElement('img');
+      image.id = 'pinterest-pin-image';
+      image.src = 'https://i.pinimg.com/originals/12/34/56/1234567890abcdef.jpg';
+      image.style.cssText = 'display:block;width:420px;height:315px;object-fit:cover';
+      document.body.append(image);
+    });
+    await page.locator('#pinterest-pin-image').scrollIntoViewIfNeeded();
+    await page.locator('#pinterest-pin-image').evaluate((image) => image.decode());
+    const box = await page.locator('#pinterest-pin-image').boundingBox();
+    assert.ok(box);
+    assert.equal(await page.locator('#pinterest-pin-image').evaluate((image) => image.naturalWidth), 1200);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await sleep(80);
+    const host = page.locator('[data-xr11-file-button]');
+    assert.equal(await host.getAttribute('data-xr11-visible'), 'true', 'hovering the large image should reveal the action');
+    assert.equal(await host.getAttribute('data-xr11-target'), 'image');
+    const since = Date.now();
+    const viewport = page.viewportSize();
+    const width = Math.min(184, viewport.width - 16);
+    const left = Math.max(8, Math.min(viewport.width - width - 8, box.x + box.width - width));
+    const top = box.y + box.height + 8 <= viewport.height - 42 ? box.y + box.height + 8 : Math.max(8, box.y - 42);
+    await page.mouse.click(left + 82, top + 17);
+    const { msg } = await mock.waitFor((m) => m.type === 'download' && m.url.includes('1234567890abcdef.jpg'), 3000, { since });
+    assert.equal(msg.filename, '1234567890abcdef.jpg');
+    await page.locator('#pinterest-pin-image').evaluate((image) => image.remove());
+    await page.mouse.move(4, 4);
+    await sleep(250);
+    return 'hovering a large image sends its file URL and filename';
+  });
+
   await step('(1b) Alt+click (bypass key) lets the browser keep the download', async () => {
     const since = Date.now();
     await page.click('#sel-link', { modifiers: ['Alt'] });

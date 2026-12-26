@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Field, TextField } from "../../components/Controls";
 import { Icon } from "../../design/icons";
-import { api } from "../../lib/api";
+import { api, onAppEvent } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t } from "../../lib/i18n";
-import type { HfContext, HfHit, HfPresent, HfRepo, HfRepoFile } from "../../lib/types";
+import type { HfContext, HfHit, HfPresent, HfRepo, HfRepoFile, OllamaProgress, OllamaStatus } from "../../lib/types";
 import { fullPath } from "../../lib/paths";
 import { attempt, toast } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
@@ -76,6 +76,11 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
   const [token, setToken] = useState("");
   const [modelRoot, setModelRoot] = useState("");
   const [directUrl, setDirectUrl] = useState("");
+  const [ollama, setOllama] = useState<OllamaStatus>({ available: false, models: [] });
+  const [ollamaModel, setOllamaModel] = useState("");
+  const [ollamaBusy, setOllamaBusy] = useState(false);
+  const [ollamaProgress, setOllamaProgress] = useState<OllamaProgress | null>(null);
+  const [ollamaError, setOllamaError] = useState("");
 
   const searchModels = async (q: string) => {
     setSearching(true);
@@ -97,6 +102,19 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
     void searchModels("");
   }, []);
 
+  useEffect(() => {
+    let live = true;
+    let unlisten: (() => void) | undefined;
+    void api.ollamaStatus().then((status) => { if (live) setOllama(status); }).catch(() => undefined);
+    void onAppEvent<OllamaProgress>("ollama-progress", (progress) => {
+      if (live) setOllamaProgress(progress);
+    }).then((off) => {
+      if (live) unlisten = off;
+      else off();
+    }).catch(() => undefined);
+    return () => { live = false; unlisten?.(); };
+  }, []);
+
   // A pasted repo/tree/dataset link opens the sheet with it already loading.
   useEffect(() => {
     if (initial?.trim()) void openRepo(initial);
@@ -106,6 +124,14 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
   const openRepo = async (value: string) => {
     const trimmed = value.trim();
     if (!trimmed || busy) return;
+    if (!/^https?:\/\//i.test(trimmed) && !trimmed.includes("/")) {
+      setSearch(trimmed);
+      setError("");
+      setRepo(null);
+      setSelected(new Set());
+      await searchModels(trimmed);
+      return;
+    }
     setBusy(true);
     setError("");
     setRepo(null);
@@ -208,6 +234,34 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
     await attempt(api.openExternalUrl(url), t("Could not open the model source"));
   };
 
+  const refreshOllama = async () => {
+    try {
+      setOllama(await api.ollamaStatus());
+      setOllamaError("");
+    } catch {
+      setOllama({ available: false, models: [] });
+    }
+  };
+
+  const pullOllama = async () => {
+    const model = ollamaModel.trim();
+    if (!model || ollamaBusy) return;
+    setOllamaBusy(true);
+    setOllamaError("");
+    setOllamaProgress({ model, status: t("Connecting to Ollama…"), completed: null, total: null });
+    try {
+      await api.ollamaPull(model);
+      setOllamaProgress({ model, status: t("Model is ready"), completed: null, total: null });
+      await refreshOllama();
+      toast(t("Ollama model is ready"), { kind: "success", body: model });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setOllamaError(message);
+    } finally {
+      setOllamaBusy(false);
+    }
+  };
+
   return (
     <div className="hf-sheet">
       <div className="hf-sheet__intro">
@@ -229,7 +283,21 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
           <TextField value={directUrl} onChange={setDirectUrl} label={t("Direct model file URL")} icon="download" mono placeholder="https://…/resolve/main/model.safetensors" onEnter={() => void addDirectModelUrl()} />
           <button type="button" className="btn btn--primary btn--sm" disabled={busy || !directUrl.trim()} onClick={() => void addDirectModelUrl()}>{t("Add model link")}</button>
         </div>
-        <p>{t("Direct model files are grouped under AI models. Kaggle may ask for account credentials. Ollama model names are installed with ollama pull; xr11 downloads files but does not run models.")}</p>
+        <section className="hf-ollama" aria-label={t("Ollama local model downloads")}>
+          <div className="hf-ollama__head">
+            <div><b>{t("Ollama local model downloads")}</b><span role="status" aria-live="polite" className={ollama.available ? "hf-ollama__online" : "hf-ollama__offline"}>{ollama.available ? t("Ollama is running on this device") : t("Ollama is not running on this device")}</span></div>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => void refreshOllama()}>{t("Check Ollama")}</button>
+          </div>
+          <div className="hf-ollama__form">
+            <TextField value={ollamaModel} onChange={setOllamaModel} label={t("Ollama model name")} icon="model" mono placeholder="qwen3:8b or llama3.2:latest" onEnter={() => void pullOllama()} />
+            <button type="button" className="btn btn--primary btn--sm" disabled={!ollama.available || ollamaBusy || !ollamaModel.trim()} onClick={() => void pullOllama()}>{ollamaBusy ? t("Downloading…") : t("Pull model")}</button>
+          </div>
+          {ollamaProgress && <div className="hf-ollama__progress" role="status"><span>{ollamaProgress.model} · {ollamaProgress.status}</span>{ollamaProgress.total && ollamaProgress.completed != null ? <><progress value={ollamaProgress.completed} max={ollamaProgress.total} /><small>{formatBytes(ollamaProgress.completed)} / {formatBytes(ollamaProgress.total)}</small></> : null}</div>}
+          {ollamaError && <div className="hf-error" role="alert"><Icon name="warning" size={14} />{ollamaError}</div>}
+          {ollama.models.length > 0 && <div className="hf-ollama__models"><span>{t("Models installed in Ollama")}</span><div>{ollama.models.map((name) => <button type="button" className="hf-chip" key={name} onClick={() => setOllamaModel(name)}>{name}</button>)}</div></div>}
+          <p>{t("Ollama pulls model data through the Ollama service on this device. xr11 does not run the model.")}</p>
+        </section>
+        <p>{t("Direct model files are grouped under AI models. Kaggle may ask for account credentials.")}</p>
       </section>
       {showSettings && (
         <section className="hf-settings">
@@ -248,11 +316,11 @@ export function HfModelsSheet({ initial }: { initial?: string }) {
         <div className="hf-searchbar__search"><TextField value={search} onChange={setSearch} label={t("Search models")} icon="search" placeholder={t("Search model repositories by name")} onEnter={() => void searchModels(search)} /><button type="button" className="btn" disabled={searching} onClick={() => void searchModels(search)}>{searching ? t("Searching…") : t("Search")}</button></div>
         <div className="hf-searchbar__repo"><TextField value={input} onChange={setInput} label={t("Model name or Hugging Face link")} icon="model" mono placeholder="owner/model or https://huggingface.co/owner/model" onEnter={() => void openRepo(input)} /><button type="button" className="btn btn--primary" disabled={busy || !input.trim()} onClick={() => void openRepo(input)}>{busy ? t("Loading…") : t("Open model")}</button></div>
       </div>
-      {error && <div className="hf-error"><Icon name="warning" size={15} />{error}</div>}
+      {error && <div className="hf-error" role="alert"><Icon name="warning" size={15} />{error}</div>}
       <div className="hf-workspace">
         <aside className="hf-catalog">
           <div className="hf-catalog__head">{search ? t("Search results") : t("Trending on Hugging Face")}</div>
-          <div className="hf-hit-list">
+          <div className="hf-hit-list" tabIndex={0} aria-label={t("Model search results")}>
             {hits.map((hit) => <button type="button" key={hit.id} className={`hf-hit${repo?.id === hit.id ? " on" : ""}`} onClick={() => void openRepo(hit.id)}>
               <Icon name={hit.gguf ? "file-code" : "model"} size={16} />
               <span className="hf-hit__name">{hit.id}<small>{hit.pipelineTag ?? t("AI model")}{hit.gated ? ` · ${t("Gated")}` : ""}</small></span>

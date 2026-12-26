@@ -1,6 +1,7 @@
 //! `invoke` commands exposed to the UI. Thin wrappers over `prism_core::Core`.
 
 use crate::windows;
+use futures_util::StreamExt;
 use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
 use prism_core::huggingface::{
@@ -14,10 +15,10 @@ use prism_core::manager::{
 use prism_core::model::*;
 use prism_core::settings::Settings;
 use prism_telegram::{TelegramConnector, TelegramStatus};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
@@ -603,6 +604,171 @@ pub async fn cancel_zip_file(core: State<'_, Core>, id: String, index: u32) -> C
 }
 
 // ----- Hugging Face models -----------------------------------------------------------------
+
+const OLLAMA_LOCAL_API: &str = "http://127.0.0.1:11434";
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaStatus {
+    available: bool,
+    models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct OllamaTagsResponse {
+    #[serde(default)]
+    models: Vec<OllamaTagModel>,
+}
+
+#[derive(Deserialize)]
+struct OllamaTagModel {
+    name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OllamaProgress {
+    model: String,
+    status: String,
+    completed: Option<u64>,
+    total: Option<u64>,
+}
+
+fn valid_ollama_model_name(model: &str) -> bool {
+    let name = model.trim();
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.contains("..")
+        && !name.ends_with('/')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-'))
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+}
+
+#[tauri::command]
+pub async fn ollama_status() -> OllamaStatus {
+    let client = match reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => {
+            return OllamaStatus {
+                available: false,
+                models: Vec::new(),
+            };
+        }
+    };
+    let Ok(response) = client
+        .get(format!("{OLLAMA_LOCAL_API}/api/tags"))
+        .send()
+        .await
+    else {
+        return OllamaStatus {
+            available: false,
+            models: Vec::new(),
+        };
+    };
+    if !response.status().is_success() {
+        return OllamaStatus {
+            available: false,
+            models: Vec::new(),
+        };
+    }
+    match response.json::<OllamaTagsResponse>().await {
+        Ok(body) => OllamaStatus {
+            available: true,
+            models: body.models.into_iter().map(|item| item.name).collect(),
+        },
+        Err(_) => OllamaStatus {
+            available: false,
+            models: Vec::new(),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn ollama_pull(app: AppHandle, model: String) -> CmdResult<()> {
+    let model = model.trim();
+    if !valid_ollama_model_name(model) {
+        return Err("Enter an Ollama model name such as qwen3:8b or llama3.2:latest".into());
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(7 * 24 * 60 * 60))
+        .build()
+        .map_err(err)?;
+    let response = client
+        .post(format!("{OLLAMA_LOCAL_API}/api/pull"))
+        .json(&serde_json::json!({ "model": model, "stream": true }))
+        .send()
+        .await
+        .map_err(|_| "Could not reach Ollama on this device. Start the Ollama app or service, then try again.".to_string())?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = response.text().await.unwrap_or_default();
+        let detail: String = detail.chars().take(240).collect();
+        return Err(if detail.is_empty() {
+            format!("Ollama returned {status} while starting the model download.")
+        } else {
+            format!("Ollama returned {status}: {detail}")
+        });
+    }
+
+    let mut stream = response.bytes_stream();
+    let mut pending = Vec::new();
+    let mut saw_success = false;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| {
+            "Ollama interrupted the model download. Check Ollama and try again.".to_string()
+        })?;
+        pending.extend_from_slice(&chunk);
+        while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+            let line = pending.drain(..=end).collect::<Vec<_>>();
+            if let Some(progress) = parse_ollama_progress(model, &line)? {
+                saw_success |= progress.status == "success";
+                let _ = app.emit("ollama-progress", progress);
+            }
+        }
+        if pending.len() > 1024 * 1024 {
+            return Err("Ollama sent an unexpectedly large progress message.".into());
+        }
+    }
+    if !pending.is_empty()
+        && let Some(progress) = parse_ollama_progress(model, &pending)?
+    {
+        saw_success |= progress.status == "success";
+        let _ = app.emit("ollama-progress", progress);
+    }
+    if !saw_success {
+        return Err("Ollama closed the pull before confirming the model was ready. Check Ollama’s model list and try again.".into());
+    }
+    Ok(())
+}
+
+fn parse_ollama_progress(model: &str, line: &[u8]) -> CmdResult<Option<OllamaProgress>> {
+    if line.iter().all(u8::is_ascii_whitespace) {
+        return Ok(None);
+    }
+    let value: serde_json::Value = serde_json::from_slice(line)
+        .map_err(|_| "Ollama sent an invalid model-download progress message.".to_string())?;
+    if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+        let detail: String = error.chars().take(240).collect();
+        return Err(format!("Ollama could not pull this model: {detail}"));
+    }
+    Ok(Some(OllamaProgress {
+        model: model.to_string(),
+        status: value
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Downloading")
+            .to_string(),
+        completed: value.get("completed").and_then(serde_json::Value::as_u64),
+        total: value.get("total").and_then(serde_json::Value::as_u64),
+    }))
+}
 
 #[tauri::command]
 pub fn hf_context(core: State<'_, Core>) -> HfContext {
@@ -1401,4 +1567,34 @@ pub async fn clipboard_write(text: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn data_dir(app: AppHandle) -> CmdResult<PathBuf> {
     Ok(app.state::<Core>().data_dir().to_path_buf())
+}
+
+#[cfg(test)]
+mod ollama_tests {
+    use super::{parse_ollama_progress, valid_ollama_model_name};
+
+    #[test]
+    fn validates_ollama_model_names_without_accepting_path_syntax() {
+        assert!(valid_ollama_model_name("qwen3:8b"));
+        assert!(valid_ollama_model_name("library/llama3.2:latest"));
+        assert!(!valid_ollama_model_name(""));
+        assert!(!valid_ollama_model_name("../outside"));
+        assert!(!valid_ollama_model_name("qwen 3"));
+        assert!(!valid_ollama_model_name("qwen;rm -rf"));
+    }
+
+    #[test]
+    fn parses_ollama_progress_and_reports_server_errors() {
+        let progress = parse_ollama_progress(
+            "qwen3:8b",
+            br#"{"status":"pulling model","completed":25,"total":100}"#,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(progress.model, "qwen3:8b");
+        assert_eq!(progress.status, "pulling model");
+        assert_eq!(progress.completed, Some(25));
+        assert_eq!(progress.total, Some(100));
+        assert!(parse_ollama_progress("missing", br#"{"error":"model not found"}"#).is_err());
+    }
 }

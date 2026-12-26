@@ -65,6 +65,8 @@ pub struct General {
     pub show_capture_dialog: bool,
     /// Show the per-download progress window when a download starts.
     pub show_progress_window: bool,
+    /// Open the shared live download monitor for a download started in the background.
+    pub show_mini_on_download: bool,
     pub show_completion_dialog: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
@@ -92,6 +94,7 @@ impl Default for General {
             // dialog (the dialog stays one toggle away in Settings).
             show_capture_dialog: false,
             show_progress_window: false,
+            show_mini_on_download: true,
             show_completion_dialog: false,
             notifications: true,
             confirm_delete: true,
@@ -629,6 +632,16 @@ mod tests {
         assert!(!s.automation.enabled);
         assert!(!s.general.check_updates);
         assert!(!s.video.auto_install_tools);
+        assert!(s.general.show_mini_on_download);
+    }
+
+    #[test]
+    fn background_download_monitor_setting_can_be_disabled() {
+        let s: Settings = serde_json::from_value(serde_json::json!({
+            "general": { "showMiniOnDownload": false }
+        }))
+        .unwrap();
+        assert!(!s.general.show_mini_on_download);
     }
 
     #[test]

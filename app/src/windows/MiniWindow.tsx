@@ -1,18 +1,22 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
+import { IconButton } from "../components/IconButton";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
 import { formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
-import { formatPct, progressOf, statusView } from "../lib/present";
+import { canPause, canResume, formatPct, progressOf, statusView } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 
-/** Always-on-top glass strip with the active downloads; click opens the main window. */
+/** Always-on-top glass strip with live progress and quick per-download controls. */
 export default function MiniWindow() {
-  const ids = useApp(useShallow((s) => Object.values(s.items).filter((i) => !i.trashed && (isActive(s.progress[i.id]?.status ?? i.status) || i.status === "queued")).sort((a, b) => a.position - b.position).map((i) => i.id)));
+  const ids = useApp(useShallow((s) => Object.values(s.items).filter((i) => {
+    const status = s.progress[i.id]?.status ?? i.status;
+    return !i.trashed && (isActive(status) || status === "queued" || status === "paused" || status === "failed");
+  }).sort((a, b) => a.position - b.position).map((i) => i.id)));
   const speed = useApp((s) => s.aggregate.speed);
   const show = () => void attempt(api.showMain());
   useFitHeight(Math.min(ids.length, 6));
@@ -30,7 +34,7 @@ export default function MiniWindow() {
       onClose={() => void attempt(api.toggleMini())}
     >
       <div className="mini__list">
-        {ids.length ? ids.slice(0, 6).map((id) => <MiniRow key={id} id={id} onOpen={show} />) : (
+        {ids.length ? ids.slice(0, 6).map((id) => <MiniRow key={id} id={id} />) : (
           <button type="button" className="mini__idle" onClick={show}>
             <Icon name="status-completed" size={16} className="text-success" /> {t("Nothing downloading — open xr11")}
           </button>
@@ -40,14 +44,19 @@ export default function MiniWindow() {
   );
 }
 
-function MiniRow({ id, onOpen }: { id: string; onOpen: () => void }) {
+function MiniRow({ id }: { id: string }) {
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
+  const settings = useApp((s) => s.settings);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   if (!item) return null;
   const p = progressOf(item, progress);
   const sv = statusView(item, progress);
-  return (
-    <button type="button" className="mini__row" onClick={onOpen} data-tip={sv.detail}>
+  const status = progress?.status ?? item.status;
+  const removeLabel = settings?.general.useTrash ? t("Move to trash") : t("Remove");
+  const remove = () => void attempt(api.deleteItems([id], false, false), t("Could not cancel"));
+  return <div className="mini__entry">
+    <button type="button" className="mini__row" onClick={() => void attempt(api.openDetails(id), t("Could not open download details"))} data-tip={sv.detail} aria-label={t("Download details") + `: ${item.fileName}`}>
       <span className="mini__r1">
         <FileTile item={item} size={20} thumbWidth={28} />
         <span className="ellipsis">{item.fileName}</span>
@@ -58,7 +67,21 @@ function MiniRow({ id, onOpen }: { id: string; onOpen: () => void }) {
         {progress?.speed ? `${formatSpeed(progress.speed)} · ${t("{time} left", { time: formatDuration(progress.etaSecs) })}` : sv.label}
       </span>
     </button>
-  );
+    <div className="mini__actions">
+      {canPause(status) ? (
+        <IconButton variant="button" className="mini__action btn--sm" icon="pause" size={14} label={t("Pause")} onClick={() => void attempt(api.pauseItems([id]), t("Could not pause"))} />
+      ) : canResume(status) ? (
+        <IconButton variant="button" className="mini__action btn--sm" icon="resume" size={14} label={status === "failed" ? t("Retry") : t("Resume")} onClick={() => void attempt(api.startItems([id]), t("Could not resume"))} />
+      ) : null}
+      {confirmRemove ? <>
+        <button type="button" className="btn btn--sm btn--danger mini__confirm-action" onClick={remove}>{removeLabel}</button>
+        <IconButton variant="button" className="mini__action btn--sm" icon="close" size={13} label={t("Cancel")} onClick={() => setConfirmRemove(false)} />
+      </> : (
+        <IconButton variant="button" className="mini__action btn--sm mini__remove" icon="trash" size={14} label={removeLabel} onClick={() => settings?.general.confirmDelete ? setConfirmRemove(true) : remove()} />
+      )}
+    </div>
+    {confirmRemove && <div className="mini__confirm-note">{settings?.general.useTrash ? t("Move to trash?") : t("Remove this download?")}</div>}
+  </div>;
 }
 
 /** Shrink/grow the window to its content, keeping the bottom edge in place (it sits above the taskbar). */

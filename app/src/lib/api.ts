@@ -18,6 +18,7 @@ import type {
   HfPresent,
   HfRepo,
   HfRepoFile,
+  OllamaStatus,
   HostProfile,
   ItemDetails,
   Queue,
@@ -175,6 +176,8 @@ export const api = {
   hfPresent: (args: { kind: "model" | "dataset"; id: string; sha: string; folder: string; files: HfRepoFile[] }) =>
     invoke<HfPresent>("hf_present", { args }),
   hfAdd: (args: HfAddArgs) => invoke<number>("hf_add", { args }),
+  ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),
+  ollamaPull: (model: string) => invoke<void>("ollama_pull", { model }),
 
   addUrl: (args: { url: string; referer?: string; username?: string; password?: string; token?: string; cookies?: string; fileName?: string; category?: string; saveDir?: string }) =>
     invoke<CaptureInfo>("add_url", { args }),

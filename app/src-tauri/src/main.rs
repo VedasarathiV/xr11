@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 use tauri_plugin_opener::OpenerExt;
 use telegram_jobs::TelegramJobs;
 
@@ -33,6 +33,16 @@ pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 enum NotifyClick {
     /// A finished download: reveal it in its folder.
     Reveal(PathBuf),
+    /// Show the shared live download monitor without opening the main window.
+    OpenMini,
+    /// Show the monitor by default, with a native Pause action for this item.
+    OpenMiniWithPause(String),
+    /// Show an individual download's progress and controls.
+    OpenProgress(String),
+    /// Show the progress window by default, with a native Pause action for this item.
+    OpenProgressWithPause(String),
+    /// Pause an active download from a notification action.
+    Pause(String),
     ShowMain,
     OpenTools,
     None,
@@ -55,13 +65,20 @@ fn remember_click(action: NotifyClick) -> i32 {
     id
 }
 
-/// Take a tap's action (one-shot); an unknown id opens the main window.
-fn take_click(id: i32) -> NotifyClick {
-    NOTIFY_ACTIONS
+/// Take a notification action (one-shot); an unknown id opens the main window.
+fn take_click(id: i32, action_id: &str) -> NotifyClick {
+    let action = NOTIFY_ACTIONS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id)
-        .unwrap_or(NotifyClick::ShowMain)
+        .unwrap_or(NotifyClick::ShowMain);
+    match (action_id, action) {
+        ("pause", NotifyClick::OpenMiniWithPause(id))
+        | ("pause", NotifyClick::OpenProgressWithPause(id)) => NotifyClick::Pause(id),
+        (_, NotifyClick::OpenMiniWithPause(_)) => NotifyClick::OpenMini,
+        (_, NotifyClick::OpenProgressWithPause(id)) => NotifyClick::OpenProgress(id),
+        (_, action) => action,
+    }
 }
 
 fn main() {
@@ -147,19 +164,19 @@ fn main() {
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
-            // Tapping a notification acts on it (reveal the file, open a window).
-            // Registered before the first notification: taps before any handler exist
-            // report nothing.
+            // Tapping a notification opens its destination; a download's Pause action also
+            // reaches the managed core without opening the main window.
             {
                 let taps = handle.clone();
                 let _ = handle.notification().on_action(move |performed| {
-                    if performed.action_id() != "tap" {
+                    let action_id = performed.action_id();
+                    if action_id != "tap" && action_id != "pause" {
                         return;
                     }
                     let Some(n) = performed.notification() else {
                         return;
                     };
-                    match take_click(n.id()) {
+                    match take_click(n.id(), action_id) {
                         NotifyClick::Reveal(path) => {
                             if path.exists() {
                                 let _ = taps.opener().reveal_item_in_dir(&path);
@@ -168,6 +185,35 @@ fn main() {
                                     taps.opener().open_path(dir.to_string_lossy(), None::<&str>);
                             } else {
                                 windows::show_main(&taps);
+                            }
+                        }
+                        NotifyClick::OpenMini => {
+                            if let Err(e) = windows::open(&taps, "mini", None) {
+                                tracing::error!("could not open the download monitor: {e}");
+                            }
+                        }
+                        NotifyClick::OpenMiniWithPause(_) => {
+                            if let Err(e) = windows::open(&taps, "mini", None) {
+                                tracing::error!("could not open the download monitor: {e}");
+                            }
+                        }
+                        NotifyClick::Pause(id) => {
+                            if let Some(core) = taps.try_state::<Core>() {
+                                core.pause_items(&[id]);
+                            } else {
+                                tracing::error!(
+                                    "could not access download core for notification pause action"
+                                );
+                            }
+                        }
+                        NotifyClick::OpenProgress(id) => {
+                            if let Err(e) = windows::open_progress(&taps, &id) {
+                                tracing::error!("could not open download progress: {e}");
+                            }
+                        }
+                        NotifyClick::OpenProgressWithPause(id) => {
+                            if let Err(e) = windows::open_progress(&taps, &id) {
+                                tracing::error!("could not open download progress: {e}");
                             }
                         }
                         NotifyClick::ShowMain => windows::show_main(&taps),
@@ -275,6 +321,8 @@ fn main() {
             commands::hf_repo,
             commands::hf_present,
             commands::hf_add,
+            commands::ollama_status,
+            commands::ollama_pull,
             commands::batch_from_pattern,
             commands::batch_from_text,
             commands::batch_from_file,
@@ -611,6 +659,8 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
         // Lives here (not in the frontend) because every open window would otherwise react
         // to the same event independently and race to open duplicate windows.
         let mut opened_progress = std::collections::HashSet::<String>::new();
+        // One start alert per active run; pause/retry clears the id so a later resume can alert.
+        let mut notified_active = std::collections::HashSet::<String>::new();
         loop {
             let event = match rx.recv().await {
                 Ok(e) => e,
@@ -631,6 +681,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &mut was_active,
                 &mut last_tooltip,
                 &mut opened_progress,
+                &mut notified_active,
             );
             if matches!(event, CoreEvent::SettingsChanged(_)) {
                 settings = core.settings();
@@ -715,6 +766,46 @@ fn maybe_open_progress_window(
     }
 }
 
+/// Notify once when a download becomes active and give the user a one-click route to live speed,
+/// progress and controls. System notifications stay sparse; the shared mini window carries the
+/// changing progress instead of sending a new OS banner every few seconds.
+fn maybe_notify_download_started<F>(
+    app: &AppHandle,
+    settings: &Settings,
+    notified_active: &mut std::collections::HashSet<String>,
+    item: &prism_core::model::DownloadItem,
+    notify_bg: &F,
+) where
+    F: Fn(&str, &str, NotifyClick),
+{
+    if !item.status.is_active() {
+        notified_active.remove(&item.id);
+        return;
+    }
+    if !notified_active.insert(item.id.clone()) || in_model_queue(item) {
+        return;
+    }
+
+    let show_details = settings.general.show_progress_window;
+    if !any_focused(app)
+        && !show_details
+        && settings.general.show_mini_on_download
+        && let Err(e) = windows::open(app, "mini", None)
+    {
+        tracing::error!("could not open the download monitor: {e}");
+    }
+    let action = if show_details {
+        NotifyClick::OpenProgressWithPause(item.id.clone())
+    } else {
+        NotifyClick::OpenMiniWithPause(item.id.clone())
+    };
+    let body = i18n::tr(
+        "Started background download: {name}. Tap for live progress, or choose Pause.",
+        &[("name", &item.file_name)],
+    );
+    notify_bg("Download started", &body, action);
+}
+
 fn side_effects(
     app: &AppHandle,
     core: &Core,
@@ -723,17 +814,35 @@ fn side_effects(
     was_active: &mut Option<bool>,
     last_tooltip: &mut std::time::Instant,
     opened_progress: &mut std::collections::HashSet<String>,
+    notified_active: &mut std::collections::HashSet<String>,
 ) {
     let notify = |title: &str, body: &str, action: NotifyClick| {
         if settings.general.notifications {
             let title = i18n::tr(title, &[]);
-            let _ = app
+            let has_pause_action = matches!(
+                &action,
+                NotifyClick::OpenMiniWithPause(_) | NotifyClick::OpenProgressWithPause(_)
+            );
+            if has_pause_action {
+                let pause = ActionType::builder("download-progress")
+                    .actions(vec![
+                        Action::builder("pause", i18n::tr("Pause", &[])).build(),
+                    ])
+                    .build();
+                if let Err(e) = app.notification().register_action_types(vec![pause]) {
+                    tracing::warn!("could not register download notification action: {e}");
+                }
+            }
+            let mut notification = app
                 .notification()
                 .builder()
                 .id(remember_click(action))
                 .title(title)
-                .body(body)
-                .show();
+                .body(body);
+            if has_pause_action {
+                notification = notification.action_type_id("download-progress");
+            }
+            let _ = notification.show();
         }
     };
     // Events the main window also toasts (failed, queue finished, generic notices):
@@ -752,10 +861,12 @@ fn side_effects(
         CoreEvent::ItemsAdded(items) => {
             for item in items {
                 maybe_open_progress_window(app, settings, opened_progress, item);
+                maybe_notify_download_started(app, settings, notified_active, item, &notify_bg);
             }
         }
         CoreEvent::ItemUpdated(item) => {
             maybe_open_progress_window(app, settings, opened_progress, item);
+            maybe_notify_download_started(app, settings, notified_active, item, &notify_bg);
         }
         CoreEvent::CaptureRequested(info) => {
             if let Err(e) = windows::open(app, "capture", Some(&info.id)) {
@@ -778,6 +889,7 @@ fn side_effects(
             }
         }
         CoreEvent::Completed(item) => {
+            notified_active.remove(&item.id);
             if in_model_queue(item) {
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
@@ -806,6 +918,7 @@ fn side_effects(
             }
         }
         CoreEvent::Failed(item) => {
+            notified_active.remove(&item.id);
             notify_bg(
                 "Download failed",
                 &format!(
@@ -983,7 +1096,7 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::{mica_dark, open_targets};
+    use super::{NotifyClick, mica_dark, open_targets, remember_click, take_click};
     use prism_core::settings::Theme;
 
     #[test]
@@ -1034,5 +1147,40 @@ mod tests {
             )
         };
         assert_eq!(open_targets(&args(&[url])), [path]);
+    }
+
+    #[test]
+    fn notification_clicks_keep_their_actions_until_tapped() {
+        let reveal = std::path::PathBuf::from("/tmp/xr11-notification-test.bin");
+        let ids = [
+            remember_click(NotifyClick::ShowMain),
+            remember_click(NotifyClick::OpenMini),
+            remember_click(NotifyClick::OpenProgress("progress-id".into())),
+            remember_click(NotifyClick::Reveal(reveal.clone())),
+            remember_click(NotifyClick::OpenTools),
+            remember_click(NotifyClick::None),
+        ];
+
+        assert!(matches!(take_click(ids[0], "tap"), NotifyClick::ShowMain));
+        assert!(matches!(take_click(ids[1], "tap"), NotifyClick::OpenMini));
+        assert!(
+            matches!(take_click(ids[2], "tap"), NotifyClick::OpenProgress(id) if id == "progress-id")
+        );
+        assert!(matches!(take_click(ids[3], "tap"), NotifyClick::Reveal(path) if path == reveal));
+        assert!(matches!(take_click(ids[4], "tap"), NotifyClick::OpenTools));
+        assert!(matches!(take_click(ids[5], "tap"), NotifyClick::None));
+        assert!(matches!(take_click(ids[1], "tap"), NotifyClick::ShowMain));
+    }
+
+    #[test]
+    fn download_notification_tap_opens_monitor_and_pause_targets_its_item() {
+        let tap_id = remember_click(NotifyClick::OpenMiniWithPause("download-1".into()));
+        assert!(matches!(take_click(tap_id, "tap"), NotifyClick::OpenMini));
+
+        let pause_id = remember_click(NotifyClick::OpenProgressWithPause("download-2".into()));
+        assert!(matches!(
+            take_click(pause_id, "pause"),
+            NotifyClick::Pause(id) if id == "download-2"
+        ));
     }
 }
