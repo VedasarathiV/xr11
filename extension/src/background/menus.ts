@@ -26,9 +26,9 @@ export async function createMenus(): Promise<void> {
   }
 }
 
-export async function sendSingleLink(url: string, referrer: string | undefined, tab: chrome.tabs.Tab | undefined, source: DownloadRequest['source']): Promise<void> {
+export async function sendSingleLink(url: string, referrer: string | undefined, tab: chrome.tabs.Tab | undefined, source: DownloadRequest['source'], preferredFilename?: string): Promise<void> {
   const incognito = !!tab?.incognito;
-  const filename = filenameFromUrl(url);
+  const filename = preferredFilename?.trim() || filenameFromUrl(url);
   const msg: DownloadRequest = {
     type: 'download',
     url,

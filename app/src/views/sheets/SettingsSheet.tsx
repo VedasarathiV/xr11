@@ -214,6 +214,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Group>
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
+            <Toggle title={t("Show the download monitor when downloads start")} hint={t("Keep live progress and per-file controls available while xr11 is in the tray.")} value={s.general.showMiniOnDownload} onChange={(v) => save({ general: { showMiniOnDownload: v } })} />
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
           </Group>
@@ -405,7 +406,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return (
         <>
           <Group title={t("Notifications")}>
-            <Toggle title={t("System notifications")} hint={t("When downloads finish or fail while xr11 is in the background")} value={s.general.notifications} onChange={(v) => save({ general: { notifications: v } })} />
+            <Toggle title={t("System notifications")} hint={t("When a download starts, finishes or fails while xr11 is in the background")} value={s.general.notifications} onChange={(v) => save({ general: { notifications: v } })} />
           </Group>
           <Group title={t("Sounds")}>
             <Toggle title={t("Play sounds")} value={s.sounds.enabled} onChange={(v) => save({ sounds: { enabled: v } })} />

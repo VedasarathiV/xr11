@@ -29,6 +29,8 @@ tauri-plugin-window-state = "2.5"
 tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+reqwest = { workspace = true, features = ["json"] }
+futures-util = { workspace = true }
 window-vibrancy = "0.8"
 tokio = { workspace = true }
 serde = { workspace = true }

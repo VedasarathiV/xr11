@@ -5042,6 +5042,7 @@ version = "2.1.2"
 dependencies = [
  "anyhow",
  "arboard",
+ "futures-util",
  "getrandom 0.3.4",
  "keyring",
  "libc",
@@ -5049,6 +5050,7 @@ dependencies = [
  "prism-native-host",
  "prism-telegram",
  "prism-torrent",
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",

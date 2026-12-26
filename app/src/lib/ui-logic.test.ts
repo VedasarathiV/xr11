@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gridTemplate, resolveColumns, toggleColumn } from "./columns";
-import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTelegramPrivateLink, isTorrentLink, looksLikeUrl, looksLikeVideoPage, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
+import { bytesToBase64, canPause, canResume, categoryForFiles, extractUrls, fileVisual, isTelegramPrivateLink, isTorrentLink, looksLikeUrl, looksLikeVideoPage, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
 import { clickSelect, moveSelect } from "./selection";
@@ -92,6 +92,20 @@ describe("present", () => {
     expect(progressOf(item()).fraction).toBe(0.25);
     expect(progressOf(item({ size: null })).fraction).toBeNull();
     expect(progressOf(item({ status: "completed", size: null })).pct).toBe(100);
+  });
+  it("offers mini-monitor pause and resume actions only for valid states", () => {
+    for (const status of ["queued", "connecting", "downloading", "retrying", "processing"] as const) {
+      expect(canPause(status), `${status} can pause`).toBe(true);
+    }
+    for (const status of ["idle", "paused", "failed", "completed"] as const) {
+      expect(canPause(status), `${status} cannot pause`).toBe(false);
+    }
+    for (const status of ["idle", "paused", "failed"] as const) {
+      expect(canResume(status), `${status} can resume`).toBe(true);
+    }
+    for (const status of ["queued", "connecting", "downloading", "retrying", "processing", "completed"] as const) {
+      expect(canResume(status), `${status} cannot resume`).toBe(false);
+    }
   });
   it("filters", () => {
     expect(matchesFilter("downloading", "active")).toBe(true);

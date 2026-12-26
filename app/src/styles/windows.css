@@ -204,12 +204,19 @@
 .mini .wtitle .caption__btn { width: 36px; }
 .mini__title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .mini__list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; display: grid; gap: 2px; align-content: start; }
-.mini__row { display: grid; gap: 6px; padding: 7px 8px; border-radius: 9px; text-align: start; }
+.mini__entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 4px; min-width: 0; }
+.mini__row { display: grid; gap: 6px; min-width: 0; width: 100%; padding: 7px 8px; border-radius: 9px; text-align: start; }
 .mini__row:hover { background: var(--state-hover); }
 .mini__r1 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; min-width: 0; }
 .mini__r1 .ellipsis { flex: 1; }
 .mini__r1 b { font-size: 12px; }
 .mini__r2 { font-size: 11px; color: var(--text-tertiary); }
+.mini__actions { display: flex; align-items: center; gap: 3px; padding-inline-end: 4px; }
+.mini__action.btn--icon.btn--sm { color: var(--text-secondary); }
+.mini__action.btn--icon.btn--sm:hover { color: var(--text-primary); }
+.mini__remove:hover { color: var(--danger) !important; }
+.mini__confirm-note { grid-column: 1 / -1; padding: 0 8px 5px; color: var(--text-secondary); font-size: 10.5px; }
+.mini__confirm-action { min-width: 48px; }
 .mini__idle { display: flex; align-items: center; gap: 8px; justify-content: center; height: 100%; font-size: 12.5px; color: var(--text-secondary); }
 
 /* ---- drop zone -------------------------------------------------------------------- */
@@ -299,6 +306,22 @@
 .hf-other-sources__links { display: flex; flex-wrap: wrap; gap: 6px; }
 .hf-other-sources__input { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .hf-other-sources__input .field { min-width: 0; }
+.hf-ollama { display: grid; gap: 6px; padding: 9px 10px; border-radius: 10px; background: var(--surface-base); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.hf-ollama__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hf-ollama__head > div { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.hf-ollama__head b { font-size: 12px; }
+.hf-ollama__online, .hf-ollama__offline { font-size: 10.5px; }
+.hf-ollama__online { color: var(--success); }
+.hf-ollama__offline { color: var(--text-tertiary); }
+.hf-ollama__form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.hf-ollama__progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 9px; min-width: 0; color: var(--text-secondary); font-size: 11px; }
+.hf-ollama__progress span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hf-ollama__progress progress { width: 100%; height: 5px; accent-color: var(--accent); }
+.hf-ollama__progress small { color: var(--text-tertiary); font-size: 10px; }
+.hf-ollama__models { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.hf-ollama__models > span { flex: none; color: var(--text-tertiary); font-size: 10px; line-height: 25px; }
+.hf-ollama__models > div { display: flex; flex-wrap: wrap; gap: 4px; max-height: 54px; min-width: 0; overflow-y: auto; }
+.hf-ollama__models .hf-chip { min-width: 0; padding: 3px 8px; font-size: 10px; }
 
 /* ---- Tools: convert / make smaller ---------------------------------------------------- */
 .toolswin .wbody { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
