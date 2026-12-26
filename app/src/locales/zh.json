@@ -1255,5 +1255,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "xr11 位于系统托盘时，仍可查看实时进度并控制各个文件。",
   "When a download starts, finishes or fails while xr11 is in the background": "xr11 在后台运行时，下载开始、完成或失败时通知",
   "Could not open download details": "无法打开下载详情",
-  "Remove this download?": "要移除此下载吗？"
+  "Remove this download?": "要移除此下载吗？",
+  "Previous download": "上一个下载",
+  "Next download": "下一个下载"
 }

@@ -1278,5 +1278,7 @@
   "Ollama pulls model data through the Ollama service on this device. xr11 does not run the model.": "Ollama pulls model data through the Ollama service on this device. xr11 does not run the model.",
   "Model search results": "Model search results",
   "Pull model": "Pull model",
-  "Direct model files are grouped under AI models. Kaggle may ask for account credentials.": "Direct model files are grouped under AI models. Kaggle may ask for account credentials."
+  "Direct model files are grouped under AI models. Kaggle may ask for account credentials.": "Direct model files are grouped under AI models. Kaggle may ask for account credentials.",
+  "Previous download": "Previous download",
+  "Next download": "Next download"
 }

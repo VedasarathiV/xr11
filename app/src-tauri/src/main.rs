@@ -31,7 +31,9 @@ pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
 /// What tapping a notification does, registered under the notification id.
 enum NotifyClick {
-    /// A finished download: reveal it in its folder.
+    /// A finished download: open it with the OS-associated application when tapped.
+    Open(PathBuf),
+    /// Reveal a download in its folder.
     Reveal(PathBuf),
     /// Show the shared live download monitor without opening the main window.
     OpenMini,
@@ -75,6 +77,7 @@ fn take_click(id: i32, action_id: &str) -> NotifyClick {
     match (action_id, action) {
         ("pause", NotifyClick::OpenMiniWithPause(id))
         | ("pause", NotifyClick::OpenProgressWithPause(id)) => NotifyClick::Pause(id),
+        ("show-folder", NotifyClick::Open(path)) => NotifyClick::Reveal(path),
         (_, NotifyClick::OpenMiniWithPause(_)) => NotifyClick::OpenMini,
         (_, NotifyClick::OpenProgressWithPause(id)) => NotifyClick::OpenProgress(id),
         (_, action) => action,
@@ -170,13 +173,23 @@ fn main() {
                 let taps = handle.clone();
                 let _ = handle.notification().on_action(move |performed| {
                     let action_id = performed.action_id();
-                    if action_id != "tap" && action_id != "pause" {
+                    if action_id != "tap" && action_id != "pause" && action_id != "show-folder" {
                         return;
                     }
                     let Some(n) = performed.notification() else {
                         return;
                     };
                     match take_click(n.id(), action_id) {
+                        NotifyClick::Open(path) => {
+                            if path.exists() {
+                                if let Err(e) = taps.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                                    tracing::warn!("could not open completed download: {e}; revealing it instead");
+                                    let _ = taps.opener().reveal_item_in_dir(&path);
+                                }
+                            } else {
+                                windows::show_main(&taps);
+                            }
+                        }
                         NotifyClick::Reveal(path) => {
                             if path.exists() {
                                 let _ = taps.opener().reveal_item_in_dir(&path);
@@ -825,6 +838,7 @@ fn side_effects(
                 &action,
                 NotifyClick::OpenMiniWithPause(_) | NotifyClick::OpenProgressWithPause(_)
             );
+            let has_show_folder_action = matches!(&action, NotifyClick::Open(_));
             if has_pause_action {
                 let pause = ActionType::builder("download-progress")
                     .actions(vec![
@@ -835,6 +849,16 @@ fn side_effects(
                     tracing::warn!("could not register download notification action: {e}");
                 }
             }
+            if has_show_folder_action {
+                let folder = ActionType::builder("download-complete")
+                    .actions(vec![
+                        Action::builder("show-folder", i18n::tr("Show in folder", &[])).build(),
+                    ])
+                    .build();
+                if let Err(e) = app.notification().register_action_types(vec![folder]) {
+                    tracing::warn!("could not register completion notification action: {e}");
+                }
+            }
             let mut notification = app
                 .notification()
                 .builder()
@@ -843,6 +867,8 @@ fn side_effects(
                 .body(body);
             if has_pause_action {
                 notification = notification.action_type_id("download-progress");
+            } else if has_show_folder_action {
+                notification = notification.action_type_id("download-complete");
             }
             let _ = notification.show();
         }
@@ -920,7 +946,7 @@ fn side_effects(
                     notify(
                         "Download complete",
                         &item.file_name,
-                        NotifyClick::Reveal(item.path()),
+                        NotifyClick::Open(item.path()),
                     );
                 }
             } else if main_focused {
@@ -932,7 +958,7 @@ fn side_effects(
                 notify(
                     "Download complete",
                     &item.file_name,
-                    NotifyClick::Reveal(item.path()),
+                    NotifyClick::Open(item.path()),
                 );
             }
         }
@@ -1178,6 +1204,7 @@ mod tests {
             remember_click(NotifyClick::Reveal(reveal.clone())),
             remember_click(NotifyClick::OpenTools),
             remember_click(NotifyClick::None),
+            remember_click(NotifyClick::Open(reveal.clone())),
         ];
 
         assert!(matches!(take_click(ids[0], "tap"), NotifyClick::ShowMain));
@@ -1188,7 +1215,15 @@ mod tests {
         assert!(matches!(take_click(ids[3], "tap"), NotifyClick::Reveal(path) if path == reveal));
         assert!(matches!(take_click(ids[4], "tap"), NotifyClick::OpenTools));
         assert!(matches!(take_click(ids[5], "tap"), NotifyClick::None));
+        assert!(matches!(take_click(ids[6], "tap"), NotifyClick::Open(path) if path == reveal));
         assert!(matches!(take_click(ids[1], "tap"), NotifyClick::ShowMain));
+    }
+
+    #[test]
+    fn completion_notification_folder_action_reveals_the_download() {
+        let path = std::path::PathBuf::from("/tmp/xr11-completed-test.bin");
+        let id = remember_click(NotifyClick::Open(path.clone()));
+        assert!(matches!(take_click(id, "show-folder"), NotifyClick::Reveal(item) if item == path));
     }
 
     #[test]

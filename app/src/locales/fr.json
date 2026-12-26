@@ -1301,5 +1301,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "Gardez la progression en direct et les commandes de chaque fichier disponibles lorsque xr11 est dans la zone de notification.",
   "When a download starts, finishes or fails while xr11 is in the background": "Lorsqu’un téléchargement démarre, se termine ou échoue pendant que xr11 est en arrière-plan",
   "Could not open download details": "Impossible d’ouvrir les détails du téléchargement",
-  "Remove this download?": "Supprimer ce téléchargement ?"
+  "Remove this download?": "Supprimer ce téléchargement ?",
+  "Previous download": "Téléchargement précédent",
+  "Next download": "Téléchargement suivant"
 }

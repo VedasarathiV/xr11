@@ -1370,5 +1370,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "اعرض التقدم المباشر وعناصر التحكم لكل ملف أثناء وجود xr11 في علبة النظام.",
   "When a download starts, finishes or fails while xr11 is in the background": "عند بدء التنزيل أو اكتماله أو فشله بينما يعمل xr11 في الخلفية",
   "Could not open download details": "تعذر فتح تفاصيل التنزيل",
-  "Remove this download?": "هل تريد إزالة هذا التنزيل؟"
+  "Remove this download?": "هل تريد إزالة هذا التنزيل؟",
+  "Previous download": "التنزيل السابق",
+  "Next download": "التنزيل التالي"
 }
