@@ -12,7 +12,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.1.2"
+version = "2.1.3"
 edition = "2024"
 license = "MIT"
 authors = ["Veda Sarathi V", "Original Prism contributors (see LICENSE)"]
