@@ -6,7 +6,7 @@ describe('direct download links', () => {
     'https://example.test/manual.pdf?download=1',
     'https://example.test/releases/xr11.dmg',
     'https://github.com/VedasarathiV/xr11/archive/refs/heads/main.zip',
-    'https://github.com/VedasarathiV/xr11/releases/download/v2.1.2/xr11.exe',
+    'https://github.com/VedasarathiV/xr11/releases/download/v2.1.3/xr11.exe',
   ])('recognizes %s', (url) => {
     expect(isLikelyDownloadLink(url)).toBe(true);
   });
