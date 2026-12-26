@@ -139,7 +139,7 @@ function render(): void {
     ${pageDownloadSection()}
     <section class="row glass">
       <div class="tx"><b>Capture downloads</b><span>${
-        !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in xr11'
+        !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : st.settings.captureAllDownloads ? 'Browser downloads start in xr11' : 'Matching files open in xr11'
       }</span></div>
       <label class="switch" title="Pause capture"><input type="checkbox" id="capture" ${capturing ? 'checked' : ''} ${
         st.settings.captureEnabled ? '' : 'disabled'

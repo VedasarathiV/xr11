@@ -21,8 +21,12 @@
 
       <form id="form" class="glass card" autocomplete="off">
         <section class="field toggle">
-          <div><label for="captureEnabled">Capture downloads</label><p class="muted small">Hand matching browser downloads to xr11.</p></div>
+          <div><label for="captureEnabled">Capture downloads</label><p class="muted small">Start browser downloads in xr11 automatically.</p></div>
           <label class="switch"><input type="checkbox" id="captureEnabled" /><span></span></label>
+        </section>
+        <section class="field toggle">
+          <div><label for="captureAllDownloads">Capture every file type</label><p class="muted small">Includes unfamiliar and extensionless files. Browser-internal, blob, data, and POST downloads stay in the browser.</p></div>
+          <label class="switch"><input type="checkbox" id="captureAllDownloads" /><span></span></label>
         </section>
         <section class="field toggle">
           <div><label for="showVideoButton">Show “Download” button on videos</label><p class="muted small">A floating button appears when you hover a video.</p></div>

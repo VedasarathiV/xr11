@@ -71,6 +71,7 @@ export const DEFAULT_VIDEO_SITES = [
 
 export const DEFAULT_SETTINGS: CaptureSettings = {
   captureEnabled: true,
+  captureAllDownloads: true,
   extensions: DEFAULT_EXTENSIONS,
   mimeTypes: DEFAULT_MIME_TYPES,
   minSize: 0,
@@ -102,6 +103,7 @@ export function normalizeSettings(input: unknown, base: CaptureSettings = DEFAUL
   const bypassKey = BYPASS_KEYS.includes(p.bypassKey as BypassKey) ? (p.bypassKey as BypassKey) : base.bypassKey;
   return {
     captureEnabled: bool('captureEnabled', base.captureEnabled),
+    captureAllDownloads: bool('captureAllDownloads', base.captureAllDownloads),
     extensions: stringList(p.extensions, base.extensions, (s) => s.replace(/^\*?\./, '').toUpperCase()),
     mimeTypes: stringList(p.mimeTypes, base.mimeTypes, (s) => s.toLowerCase()),
     minSize,
