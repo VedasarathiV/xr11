@@ -10,14 +10,14 @@ const CSS = `
 .button {
   position: fixed; z-index: 2147483647; display: inline-flex; align-items: center; gap: 8px;
   height: 36px; padding: 0 14px; border: 1px solid rgba(245,174,71,.72); border-radius: 999px;
-  color: #fff8e9; background: linear-gradient(180deg, #49351c, #241d17);
+  color: #fff8e9; background: #352615;
   box-shadow: 0 8px 24px rgba(0,0,0,.36), 0 0 0 1px rgba(8,16,31,.45), inset 0 1px rgba(255,255,255,.16);
   font: 600 12px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   white-space: nowrap; cursor: pointer; opacity: 0; transform: translateY(3px); pointer-events: none;
   transition: opacity .14s ease, transform .14s ease, background .14s ease, border-color .14s ease;
 }
 .button.show { opacity: 1; transform: none; pointer-events: auto; }
-.button:hover, .button:focus-visible { background: linear-gradient(180deg, #60451f, #302319); border-color: #ffd083; outline: none; }
+.button:hover, .button:focus-visible { background: #46331c; border-color: #ffd083; outline: none; }
 .button:focus-visible { box-shadow: 0 0 0 3px rgba(245,174,71,.55), 0 8px 24px rgba(0,0,0,.36); }
 .button:disabled { cursor: progress; opacity: .96; }
 .button svg { flex: none; }

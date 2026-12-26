@@ -1324,5 +1324,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "Zobrazí živý průběh a ovládání jednotlivých souborů, i když xr11 běží v oznamovací oblasti.",
   "When a download starts, finishes or fails while xr11 is in the background": "Když stahování začne, skončí nebo selže, zatímco xr11 běží na pozadí",
   "Could not open download details": "Podrobnosti stahování se nepodařilo otevřít",
-  "Remove this download?": "Odebrat toto stahování?"
+  "Remove this download?": "Odebrat toto stahování?",
+  "Previous download": "Předchozí stahování",
+  "Next download": "Další stahování"
 }

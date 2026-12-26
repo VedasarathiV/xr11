@@ -52,7 +52,7 @@ fn spec(kind: &str) -> Spec {
         },
         "torrent" => s(680.0, 600.0, true, true, "Add Torrent"),
         "addurl" => s(600.0, 300.0, true, false, "Add URL"),
-        "mini" => s(360.0, 220.0, true, false, "xr11 Mini"),
+        "mini" => s(380.0, 142.0, true, false, "xr11 Downloads"),
         "tools" => Spec {
             min_size: Some((640.0, 480.0)),
             ..s(760.0, 600.0, false, true, "Tools")
@@ -214,6 +214,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         .transparent(true)
         .shadow(false)
         .always_on_top(sp.always_on_top)
+        .visible_on_all_workspaces(kind == "mini")
         .skip_taskbar(matches!(kind, "mini" | "dropzone"))
         // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
         // right away (see `SHOW_ON_CREATE`). Corner windows are positioned first and shown below.
@@ -242,8 +243,13 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
             let _ = w.restore_state(StateFlags::POSITION);
         });
     }
-    if matches!(kind, "mini" | "dropzone") {
-        place_bottom_right(&window, kind == "dropzone");
+    if kind == "mini" {
+        place_top_right(&window);
+        if SHOW_ON_CREATE {
+            let _ = window.show();
+        }
+    } else if kind == "dropzone" {
+        place_bottom_right(&window, true);
         if SHOW_ON_CREATE {
             let _ = window.show();
         }
@@ -292,6 +298,16 @@ fn place_bottom_right(window: &WebviewWindow, higher: bool) {
             0
         };
         let y = area.position.y + area.size.height as i32 - size.height as i32 - margin - lift;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+fn place_top_right(window: &WebviewWindow) {
+    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
+        let area = monitor.work_area();
+        let margin = (18.0 * monitor.scale_factor()) as i32;
+        let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
+        let y = area.position.y + margin;
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 }

@@ -14,7 +14,7 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   details: [760, 600],
   torrent: [680, 600],
   addurl: [600, 300],
-  mini: [360, 220],
+  mini: [380, 142],
   dropzone: [112, 112],
   tools: [760, 600],
 };

@@ -1255,5 +1255,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "Pantau progres langsung dan kendalikan tiap file saat xr11 berada di tray.",
   "When a download starts, finishes or fails while xr11 is in the background": "Saat unduhan dimulai, selesai, atau gagal ketika xr11 berjalan di latar belakang",
   "Could not open download details": "Detail unduhan tidak dapat dibuka",
-  "Remove this download?": "Hapus unduhan ini?"
+  "Remove this download?": "Hapus unduhan ini?",
+  "Previous download": "Unduhan sebelumnya",
+  "Next download": "Unduhan berikutnya"
 }

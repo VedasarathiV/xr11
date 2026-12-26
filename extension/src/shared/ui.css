@@ -3,9 +3,6 @@
   color-scheme: light dark;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --bg: #eef1f8;
-  --bg-grad-a: rgba(98, 208, 255, .27);
-  --bg-grad-b: rgba(255, 180, 84, .16);
-  --bg-grad-c: rgba(94, 156, 230, .14);
   --glass: rgba(255, 255, 255, .62);
   --glass-strong: rgba(255, 255, 255, .80);
   --glass-border: rgba(255, 255, 255, .85);
@@ -14,8 +11,7 @@
   --text: #141824;
   --text-2: #586079;
   --text-3: #8a91a8;
-  --accent: #0a84ff;
-  --accent-2: #62d0ff;
+  --accent: #a65d00;
   --accent-text: #fff;
   --ok: #18a46b;
   --bad: #e5484d;
@@ -28,9 +24,6 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d0f16;
-    --bg-grad-a: rgba(98, 208, 255, .22);
-    --bg-grad-b: rgba(255, 180, 84, .13);
-    --bg-grad-c: rgba(94, 156, 230, .10);
     --glass: rgba(30, 34, 48, .58);
     --glass-strong: rgba(36, 40, 56, .78);
     --glass-border: rgba(255, 255, 255, .10);
@@ -39,8 +32,7 @@
     --text: #eef1fa;
     --text-2: #a9b0c6;
     --text-3: #727a93;
-    --accent: #62d0ff;
-    --accent-2: #ffb454;
+    --accent: #f5ae47;
     --ok: #3ddc97;
     --bad: #ff6b72;
     --warn: #ffb547;
@@ -54,11 +46,7 @@ html, body { margin: 0; }
 body {
   font: 13px/1.4 var(--font);
   color: var(--text);
-  background:
-    radial-gradient(120% 80% at 0% 0%, var(--bg-grad-a), transparent 60%),
-    radial-gradient(90% 70% at 100% 10%, var(--bg-grad-b), transparent 60%),
-    radial-gradient(90% 80% at 50% 110%, var(--bg-grad-c), transparent 60%),
-    var(--bg);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 button { font: inherit; color: inherit; }
@@ -83,7 +71,7 @@ button { font: inherit; color: inherit; }
 .btn:disabled { opacity: .55; cursor: default; }
 .btn.primary {
   color: var(--accent-text); border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent), 0 1px 0 rgba(255, 255, 255, .25) inset;
 }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
@@ -111,7 +99,7 @@ button { font: inherit; color: inherit; }
   content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .18s cubic-bezier(.3, .9, .3, 1.2);
 }
-.switch input:checked + span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--text-2); }

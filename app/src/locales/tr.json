@@ -1278,5 +1278,7 @@
   "Keep live progress and per-file controls available while xr11 is in the tray.": "xr11 sistem tepsisindeyken canlı ilerlemeyi ve dosya başına denetimleri kullanılabilir tut.",
   "When a download starts, finishes or fails while xr11 is in the background": "xr11 arka plandayken indirme başladığında, tamamlandığında veya başarısız olduğunda",
   "Could not open download details": "İndirme ayrıntıları açılamadı",
-  "Remove this download?": "Bu indirme kaldırılsın mı?"
+  "Remove this download?": "Bu indirme kaldırılsın mı?",
+  "Previous download": "Önceki indirme",
+  "Next download": "Sonraki indirme"
 }
